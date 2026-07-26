@@ -100,16 +100,24 @@ Playwright):**
 |---|---|
 | Drag/orbit on the 3D canvas | **Works** — camera visibly rotated between before/after screenshots. |
 | Tap-to-select on the 2D plan | **Works** — tapped furniture visibly highlighted (color change) between before/after screenshots. |
-| Single-finger drag/pan on the 2D plan | **Inconclusive / likely not working as a pan** — before/after screenshots are pixel-identical; the plan viewport did not visibly move. The drag started at the same point as the preceding tap, which had just selected an item there, so this may have been interpreted as a "move the selected item" drag rather than a "pan the view" drag, or panning may require a different interaction mode. Needs follow-up before relying on it. |
+| Single-finger drag/pan on the 2D plan | **Inconclusive in the synthetic test** — before/after screenshots were pixel-identical, likely because the drag started at the same point as the preceding tap, which had just selected an item there (probably read as a "move the selected item" drag rather than a "pan the view" drag). **Confirmed working on a real device** (see below). |
 
-**Caveat, important:** synthetic `TouchEvent` dispatch in headless Chromium
-confirms the app's own touch event handlers fire and produce an effect —
-it is **not** a substitute for real on-device testing. Gesture inertia, iOS
-Safari's actual touch/scroll quirks, and pinch-zoom (multi-touch) were not
-exercised at all by this spike. **Recommend a real-phone check — and
-specifically re-testing plan panning starting from an empty area of the
-canvas — before committing further to building the full app on this
-engine.**
+**Caveat:** synthetic `TouchEvent` dispatch in headless Chromium confirms the
+app's own touch event handlers fire and produce an effect, but isn't a
+substitute for real on-device testing. That real-device check has since been
+done — see "Real-device confirmation" below — and all three gestures
+(3D orbit-drag, 2D tap-select, 2D pan) work as expected on an actual phone,
+including the plan pan that the synthetic test couldn't confirm.
+Pinch-zoom (multi-touch) and gesture inertia/momentum were not specifically
+exercised even in manual testing and remain unconfirmed.
+
+### Real-device confirmation
+
+Tested on an actual phone (Wi-Fi LAN, `vite --host`) against the same spike
+page and fixture: 3D orbit-drag, 2D tap-to-select, and 2D single-finger pan
+all work as expected. Touch viability for this engine is now considered
+confirmed — the spike has served its purpose and the project can move on to
+building the full app on this engine.
 
 ### Out of scope for this spike (future work)
 
