@@ -18,21 +18,30 @@ below) and the throwaway `spike/` page has been retired. The app now lives at
 the repo root:
 
 - `index.html` + `src/app/` — the real app shell: a `<file-picker-screen>`
-  (plain `<input type="file">`; Google Drive is a planned additive second
-  source, not built yet) that hands a picked `File` to a
-  `<plan-viewer-screen>`, which loads it via `src/engine/loadHome.ts` and
-  mounts the plan/3D views via `src/engine/mountViewer.ts`. Picker ↔ viewer
-  navigation pushes minimal browser history state so the back button/gesture
-  returns to the picker. Default view is 2D top-down with a button to toggle
-  to 3D (both views are mounted up front; only one is shown at a time).
-  Recent-files support is deliberately deferred until Google Drive
-  integration lands, rather than building a throwaway local-file version.
-  Two-finger trackpad pan/pinch-zoom on the 2D plan is also wired up
-  (desktop use — the engine's own mouse-wheel handling didn't support it).
-  A settings gear button opens a dialog for units (metric/imperial,
-  default metric regardless of browser locale) and background-image
-  display (hidden by default, with an opacity slider) — every control
-  applies and persists to `localStorage` immediately on change.
+  that hands a picked `File` to a `<plan-viewer-screen>`, which loads it via
+  `src/engine/loadHome.ts` and mounts the plan/3D views via
+  `src/engine/mountViewer.ts`. Picker ↔ viewer navigation pushes minimal
+  browser history state so the back button/gesture returns to the picker.
+  Default view is 2D top-down with a button to toggle to 3D (both views are
+  mounted up front; only one is shown at a time). Two-finger trackpad
+  pan/pinch-zoom on the 2D plan is also wired up (desktop use — the engine's
+  own mouse-wheel handling didn't support it). A settings gear button opens
+  a dialog for units (metric/imperial, default metric regardless of browser
+  locale) and background-image display (hidden by default, with an opacity
+  slider) — every control applies and persists to `localStorage`
+  immediately on change.
+- The picker screen has two file sources: a plain `<input type="file">`,
+  and Google Drive (OAuth `drive` scope + a hand-rolled search UI against
+  the Drive REST API — not the Google Picker, which never got past a blank
+  dialog in testing, in either its official
+  `@googleworkspace/drive-picker-element` web component form or a
+  hand-rolled classic-API form) with a "Recent" list (up to 10 entries,
+  `localStorage`-backed) for reopening previously opened Drive files without
+  searching again. Needs a one-time manual Google Cloud Console setup before
+  it works — see HANDOFF.md's "Google Drive integration decisions" for the
+  steps and the design rationale (why the Picker was dropped entirely; why
+  tokens are kept in memory only; why dead Recent entries are dropped
+  silently).
 - `.github/workflows/deploy.yml` — CI/CD: on every push to `main`, runs
   typecheck + tests, builds, then deploys to Cloudflare Pages
   (`webhome3d.pages.dev`) via `wrangler pages deploy`. No server-side
@@ -51,7 +60,7 @@ the repo root:
 ```sh
 nvm use 22.18.0
 npm install
-npm run dev            # serves the app at http://localhost:5183
+npm run dev            # serves the app at http://localhost:5173 (Vite's default)
 node scripts/spike-check.mjs   # headless Playwright regression check w/ iPhone 13 profile
 ```
 
@@ -158,6 +167,5 @@ been retired, and the project has moved on to building the full app (see
 
 ### Still to build (not part of the spike)
 
-Google Drive integration (OAuth `drive.file` + Picker), PWA/offline caching,
-level-switcher UI, recent-files list, and editing UI. See HANDOFF.md for the
-current priority order.
+PWA/offline caching, level-switcher UI, and editing UI. See HANDOFF.md for
+the current priority order.
