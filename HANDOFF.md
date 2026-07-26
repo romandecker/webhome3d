@@ -8,23 +8,28 @@ This file exists so a fresh session (or a fresh agent) can pick up exactly
 where this one left off without re-deriving decisions or re-discovering
 already-fixed bugs. Read this before re-reading the code.
 
-## Status: entry point + settings + deploy CI built, local-file picker → viewer working
+## Status: Drive integration built, needs one-time manual Cloud Console setup
 
 The touch-viability spike (`spike/`) is done, validated on a real phone, and
 has been **retired — `spike/` no longer exists in the working tree** (its
 history is still in git). The real app now lives at the repo root
 (`index.html` + `src/app/`) with a working local-file picker → viewer flow,
-trackpad-friendly pan/zoom, and a settings dialog (units, background image
-visibility/opacity) persisted to `localStorage`. A GitHub Actions →
-Cloudflare Pages deploy pipeline exists (`.github/workflows/deploy.yml`) but
-needs one-time manual account setup before it'll actually deploy — see
-"Deployment decisions" below. **Next up is Google Drive integration** — see
-"Next steps" below. Do not re-litigate the decisions in the "Agreed product
-decisions" section, the "Entry point/structure decisions" section, the
-"Settings decisions" section, or the "Deployment decisions" section below;
-all came out of dedicated sessions with the user (grilling sessions except
-settings, which came from a direct, already-detailed feature request — see
-that section for what was/wasn't asked about and why).
+trackpad-friendly pan/zoom, a settings dialog (units, background image
+visibility/opacity) persisted to `localStorage`, and Google Drive as a
+second file source (a hand-rolled search UI + a "Recent" list, no Google
+Picker — see decision #1 below for why) alongside the local-file input. A
+GitHub Actions → Cloudflare Pages deploy pipeline exists
+(`.github/workflows/deploy.yml`) but needs one-time manual account setup
+before it'll actually deploy — see "Deployment decisions" below; Drive
+integration similarly needs one-time manual Google Cloud Console setup — see
+"Google Drive integration decisions" below. **Next up is the level switcher
+UI** — see "Next steps" below. Do not re-litigate the decisions in the
+"Agreed product decisions" section, the "Entry point/structure decisions"
+section, the "Settings decisions" section, the "Deployment decisions"
+section, or the "Google Drive integration decisions" section below; all came
+out of dedicated sessions with the user (grilling sessions except settings,
+which came from a direct, already-detailed feature request — see that
+section for what was/wasn't asked about and why).
 
 ## Agreed product decisions (settled — do not re-ask)
 
@@ -42,10 +47,15 @@ that section for what was/wasn't asked about and why).
    editing inseparable at the interaction layer — see "Architectural
    finding" below — which further supports building with this in mind from
    the start.)
-5. **Google Drive**: OAuth `drive.file` scope + Google Picker. This scope
-   only grants access to files the user explicitly picks (most
-   privacy-respecting option), and also grants write access to those same
-   files — useful once editing lands, no scope change needed later.
+5. ~~**Google Drive**: OAuth `drive.file` scope + Google Picker.~~ —
+   superseded, see "Google Drive integration decisions" decision #1: the
+   Picker (both the npm web component and a hand-rolled classic-API version)
+   never got past a blank dialog, so it was dropped for a hand-rolled search
+   UI against the Drive REST API directly, which needs the broader `drive`
+   scope (server-enforced: `drive.file`'s `files.list` only sees
+   picker-granted/app-created files, and there's no Picker anymore to grant
+   them). Kept here struck through rather than deleted so it's clear this was
+   reconsidered, not forgotten.
 6. **File handling**: user switches between several `.sh3d` files often →
    needs a "recent files" list, not just a single last-opened file.
 7. **Audience**: just the user. OAuth consent screen stays in Testing mode —
@@ -179,9 +189,120 @@ agent without those credentials):
   `wrangler whoami`.
 
 Once deployed, `https://webhome3d.pages.dev` becomes the domain to register
-as an authorized JavaScript origin for the Drive OAuth client in "Next
-steps" #1 below — decide/finalize the domain before building that, since
-changing it later means revisiting the OAuth config.
+as an authorized JavaScript origin for the Drive OAuth client in "Google
+Drive integration decisions" below — decide/finalize the domain before
+building that, since changing it later means revisiting the OAuth config.
+
+## Google Drive integration decisions (settled — do not re-ask)
+
+Came out of a dedicated grilling session. Implements "Agreed product
+decisions" #5/#6/#7 above (`drive.file` scope + Picker, recent files, Testing
+mode consent screen) and "Entry point/structure decisions" #1 (Drive as an
+additive second source, recent-files support deferred until this point).
+
+1. **No Google Picker at all anymore — a hand-rolled search UI
+   (`driveBrowser.ts` + `pickerScreen.ts`) against the Drive REST API
+   directly.** Two Picker integrations were tried and both consistently
+   rendered a blank dialog in real-browser testing, with OAuth consent
+   succeeding and the file-browser iframe never painting: first the official
+   `@googleworkspace/drive-picker-element` web component, then (after ruling
+   out browser extensions via Incognito, an `app-id`-as-project-ID
+   misconfiguration, an API-key referrer-restriction misconfiguration, and a
+   corporate-network hypothesis — the user confirmed they weren't on a
+   corporate network/VPN) a hand-rolled classic `google.picker` JS API
+   integration with an explicit `PickerBuilder.setOrigin()` call (Google's
+   docs name omitting that call as a cause of exactly this symptom). Even
+   that didn't fix it, and no further hypothesis was found — the root cause
+   of the blank Picker was never identified. Rather than keep debugging a
+   third-party embed, the Picker was dropped entirely: a plain search box
+   queries `GET /drive/v3/files?q=...` for `.sh3d` files by name (flat list,
+   no folder navigation — see decision #6 below), and downloads go through
+   the same `files.get?alt=media` call recent-file reopens already used.
+   This needs the full `drive` scope, not `drive.file` (see product decision
+   #5 above for why) — no API key or app ID either, since those were only
+   for the Picker; only the OAuth client ID remains in
+   `googleDriveConfig.ts`. `driveAuth.ts`'s `getAccessToken()` is still the
+   single token source for search, initial download, and recent-file
+   reopens alike.
+2. **Recent-file reopen uses a second, independent OAuth token client**
+   (`driveAuth.ts`, via `google.accounts.oauth2.initTokenClient()`, loaded
+   on demand), not the `<drive-picker>` element. The `drive.file` implicit
+   flow has no refresh token — a new access token (~1hr lifetime) can only
+   be obtained via a real user gesture, never silently in the background.
+   Each recent-file list item's click *is* that gesture, so clicking it
+   requests a fresh token directly (or reuses a still-valid cached one) and
+   downloads without showing the Picker UI again.
+3. ~~**Access tokens are kept in memory only**, never written to
+   `localStorage`/`sessionStorage`.~~ — superseded: an in-memory-only token
+   meant every page refresh forced a fresh OAuth popup (Google's Identity
+   Services library has no silent background iframe anymore — every token
+   request opens an actual, if often auto-closing, popup window), which in
+   practice happened often enough to be annoying. Access tokens are now also
+   written to `sessionStorage` (`driveAuth.ts`, key
+   `webhome3d.driveToken.v1`) so a refresh within the token's ~1hr lifetime
+   needs no popup at all. `sessionStorage` specifically, not `localStorage`:
+   it clears on tab close, capping how long a bearer token with full
+   read/write access to the whole Drive (see decision #1 above) sits in web
+   storage. Kept here struck through rather than deleted so it's clear this
+   was reconsidered, not forgotten.
+4. **Recent-files list**: up to 10 entries (`id`, `name`, `lastOpened`),
+   most-recent-first, stored in `localStorage` under
+   `webhome3d.recentFiles.v1` (`recentFiles.ts`, same injectable-storage
+   pattern as `settings.ts`). No thumbnails/`iconUrl` — not worth the added
+   complexity for a handful of `.sh3d` files. Local-file opens are never
+   added to this list (per entry point/structure decision #1).
+5. **A dead recent-file entry (Drive returns 404/403 on download) is
+   silently removed from the list**, not shown with a persistent error
+   state — a stale entry with no way to clean it up is worse than it quietly
+   disappearing; the user can always re-pick it via the Picker if it still
+   exists. Surfaced via `DriveFileNotFoundError` in `driveDownload.ts`.
+6. **Search is a flat list filtered by filename (`name contains '.sh3d'`),
+   not a folder-tree browser, and not filtered by MIME type.** Folder
+   navigation is meaningfully more UI/state for a personal Drive that's
+   expected to hold few floor-plan files; a search box covers that case with
+   far less code. MIME type isn't used as a filter since `.sh3d` files don't
+   have a predictable, distinguishing Drive-reported MIME type — if a picked
+   file can't be parsed as a `.sh3d` home, the existing `loadHomeFromUrl`
+   error surfaces in the viewer's status bar same as a bad local file would.
+   Results are capped at 25 with no pagination (`driveBrowser.ts`), on the
+   same few-files assumption.
+7. **Client ID/app ID/API key are committed directly to source**
+   (`src/app/googleDriveConfig.ts`), not injected via a build-time env var or
+   GitHub secret. Unlike the Cloudflare deploy token, these aren't secret
+   for a browser-based app — access is gated by the OAuth client's
+   authorized JavaScript origins allowlist, not by hiding the ID. Keeps the
+   build config-free, consistent with the rest of the app.
+
+**Manual one-time setup required** (nothing here can be done by an agent
+without the user's own Google account):
+
+- Google Cloud Console: create a project (or reuse one), enable the "Google
+  Drive API" under "APIs & Services" > "Library". (The "Google Picker API"
+  enabled during the abandoned Picker attempts is no longer needed and can be
+  disabled.)
+- "APIs & Services" > "OAuth consent screen": Testing mode (per decision #7
+  above — no verification needed since this is single-user). Add the full
+  `.../auth/drive` scope under "Data access" — unlike `drive.file`, this is
+  a sensitive/restricted scope and **must be explicitly added to the consent
+  screen's scope list**, or Google rejects the token request at runtime.
+  Testing mode doesn't require Google's security assessment regardless of
+  scope sensitivity (that's only for Production verification with many
+  users), but expect a more prominent "Google hasn't verified this app"
+  warning on the consent screen than `drive.file` showed — click
+  "Advanced" > "Go to \[project name\] (unsafe)" to proceed, same as before.
+- "APIs & Services" > "Credentials": create an OAuth 2.0 Client ID (type
+  "Web application") with authorized JavaScript origins for every dev port
+  in use (`http://localhost:5173` — Vite's actual default; the "How to run
+  right now" section below previously and incorrectly documented `5183` as
+  the default, which is really only the port `--port 5183` explicitly asks
+  for when serving on the LAN for phone testing — register both) and
+  `https://webhome3d.pages.dev` (prod). One client ID covers all of them.
+- No API key or app ID needed anymore — those were Picker-only requirements
+  (see decision #1 above); the leftover misconfigurations found while
+  debugging the blank-Picker issue (app-id-as-project-ID, API-key referrer
+  wildcarding) no longer apply to anything.
+- Fill in `GOOGLE_DRIVE_CLIENT_ID` in `src/app/googleDriveConfig.ts` with
+  that value.
 
 ## What's built so far
 
@@ -241,9 +362,45 @@ changing it later means revisiting the OAuth config.
     comment), registers the two custom elements, and wires
     picker → viewer switching with minimal `history.pushState`/`popstate`
     handling (see decision #4 above).
-  - `pickerScreen.ts` — `<file-picker-screen>`, a plain `<input type="file">`
-    that dispatches a bubbling `file-selected` CustomEvent with the picked
-    `File`. Deliberately has no recent-files UI yet (see decision #1 above).
+  - `pickerScreen.ts` — `<file-picker-screen>`. Local `<input type="file">`
+    plus Google Drive as a second source: a "Recent" list of previously
+    opened Drive files and an "Open from Google Drive" button share a home
+    view with the local-file button; tapping "Open from Google Drive"
+    *replaces* that home view with a search panel (debounced
+    search-as-you-type against `driveBrowser.ts`) plus a "‹ Back" link,
+    rather than stacking both sources' UI on screen at once. All paths
+    converge on the same bubbling `file-selected` CustomEvent with a `File`
+    (Drive downloads are wrapped `new File([blob], name, ...)` so
+    `viewerScreen.loadFile` doesn't need to know the source). See "Google
+    Drive integration decisions" above.
+  - `googleApiGlobals.d.ts` — ambient types for the one Google browser
+    global (`window.google`, Google Identity Services) loaded via a plain
+    `<script>` tag, used by `driveAuth.ts`. Drive itself is plain `fetch`
+    calls, no client library.
+  - `googleDriveConfig.ts` — `GOOGLE_DRIVE_CLIENT_ID` (blank placeholder —
+    fill in after the manual Cloud Console setup in "Google Drive
+    integration decisions" above) and `isGoogleDriveConfigured()`, used to
+    disable the Drive button with a helpful tooltip until it's filled in.
+  - `driveAuth.ts` — `getAccessToken()`/`rememberAccessToken()`: the
+    in-memory-only token cache and the `google.accounts.oauth2` token
+    client, now the single source of Drive access tokens for both the
+    initial pick and recent-file reopens (see decision #1/#2/#3 above).
+    Not unit-tested — needs a real browser + Google's own script, same
+    reasoning as `backgroundImageOverride.ts`.
+  - `driveBrowser.ts` + `.test.ts` — `searchDriveFiles(accessToken,
+    searchTerm)`: queries `GET /drive/v3/files` for `.sh3d`-named,
+    non-trashed files, optionally further filtered by `searchTerm`, capped
+    at 25 results with no pagination (see decision #6 above). Unit-tested
+    with a mocked `fetch`.
+  - `driveDownload.ts` + `.test.ts` — `downloadDriveFile(fileId, accessToken)`
+    wrapping Drive's `files.get?alt=media`; throws `DriveFileNotFoundError`
+    on 404/403 so the caller can drop the entry from Recent (decision #5
+    above). Unit-tested with a mocked `fetch`.
+  - `recentFiles.ts` + `.test.ts` — `RecentFile` (`id`, `name`,
+    `lastOpened`), `loadRecentFiles`/`saveRecentFiles` against `localStorage`
+    (key `webhome3d.recentFiles.v1`), `withRecentFile` (bump-to-front, cap
+    10)/`withoutRecentFile` — same injectable-storage pattern as
+    `settings.ts`, fully unit-tested.
   - `viewerScreen.ts` — `<plan-viewer-screen>`, exposes `loadFile(file)`.
     Mounts both the 2D plan and 3D view up front via `mountViewer`, defaults
     to showing 2D (decision #12) with a button to toggle to 3D. **Toggling
@@ -396,33 +553,31 @@ nvm use 22.18.0
 npm install                     # root deps only — the submodule has its own
 cd vendor/sweethome3dts && npm install && cd ../..   # submodule's own deps
 npm run typecheck                # tsc --noEmit
-npm test                         # vitest run — 33/33 should pass
-npm run dev                      # serves the real app at http://localhost:5183
+npm test                         # vitest run
+npm run dev                      # serves the real app at http://localhost:5173 (Vite's default)
 npx vite --host --port 5183      # if you need it reachable from a phone on the LAN
 node scripts/spike-check.mjs     # headless Playwright regression check
 ```
 
+`http://localhost:5173` (plain `npm run dev`) is the actual default — this
+file previously and incorrectly documented `5183` as the default port,
+which is really only what the explicit `--port 5183` LAN-testing command
+above asks for. Both are registered as OAuth/API-key origins (see "Google
+Drive integration decisions" above) since both get used in practice.
+
 ## Next steps, in the order they were agreed to matter
 
-The entry point/structure step is done (see "Entry point/structure
-decisions" above). Roughly in priority order for what's left, though feel
-free to re-sequence with the user if a dependency argues otherwise:
+The entry point/structure step and Google Drive integration are done (see
+"Entry point/structure decisions" and "Google Drive integration decisions"
+above). Roughly in priority order for what's left, though feel free to
+re-sequence with the user if a dependency argues otherwise:
 
-1. **Google Drive integration**: OAuth `drive.file` scope + Google Picker
-   (per decision #5/#6/#7 above), added as a second file source alongside
-   the existing local-file `<file-picker-screen>`. `loadHomeFromUrl` already
-   accepts any URL including `blob:`, so the Drive piece is "download the
-   picked file's bytes, wrap in a Blob, `URL.createObjectURL`, pass to
-   `loadHomeFromUrl`" — no changes needed to `src/engine/loadHome.ts` itself.
-   **Recent-files list (decision #6) belongs here too** — build it once,
-   for Drive, rather than a throwaway local-file version first (see entry
-   point/structure decision #1 above for why that was deferred).
-2. **Level switcher UI** (decision #3) — `Home.getLevels()` /
+1. **Level switcher UI** (decision #3) — `Home.getLevels()` /
    `getSelectedLevel()` / `setSelectedLevel()` are already in
    `vendor-types.d.ts` and confirmed working (the `fixtures/sample.sh3d`
    fixture has 6 levels).
-3. **PWA shell + offline caching** (decision #10).
-4. **Editing UI** — deliberately last; needs its own design pass on top of
+2. **PWA shell + offline caching** (decision #10).
+3. **Editing UI** — deliberately last; needs its own design pass on top of
    the confirmed-inseparable `PlanController` interaction model (see
    "Architectural finding" above), plus the Drive write-back flow.
 

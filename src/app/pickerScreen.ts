@@ -1,20 +1,61 @@
+import { isGoogleDriveConfigured } from "./googleDriveConfig.ts";
+import { getAccessToken } from "./driveAuth.ts";
+import { searchDriveFiles, type DriveSearchResult } from "./driveBrowser.ts";
+import { DriveFileNotFoundError, downloadDriveFile } from "./driveDownload.ts";
+import {
+  loadRecentFiles,
+  saveRecentFiles,
+  withRecentFile,
+  withoutRecentFile,
+  type RecentFile,
+} from "./recentFiles.ts";
+
+/** Debounces search-as-you-type so every keystroke doesn't hit the Drive API. */
+const SEARCH_DEBOUNCE_MS = 300;
+
 /**
- * Interim local-file picker. Google Drive (OAuth `drive.file` + Picker) will
- * be added later as a second, additive file source alongside this one — see
- * HANDOFF.md decision #5/#6. Recent-files support is deliberately deferred
- * until then rather than built twice.
+ * Local-file input (interim first source, per HANDOFF.md entry point
+ * decision #1) plus Google Drive as an additive second source (decision
+ * #5/#6/#7): a "Recent" list of previously opened Drive files, and an
+ * "Open from Google Drive" button backed by a hand-rolled search panel that
+ * calls the Drive REST API directly (see driveBrowser.ts) — not the Google
+ * Picker (neither the `@googleworkspace/drive-picker-element` web component
+ * nor a hand-rolled classic-API version rendered anything but a blank
+ * dialog; see HANDOFF.md "Google Drive integration decisions"). Recent-files
+ * support is Drive-only — a local `File` handle can't be silently re-opened
+ * without a fresh user gesture anyway.
+ *
+ * The home view (Recent + the two entry-point buttons) and the Drive search
+ * panel are mutually exclusive — opening one hides the other — rather than
+ * stacking both on screen at once, per the "collapse to one source at a
+ * time" cleanup in HANDOFF.md "Google Drive integration decisions".
  */
 export class FilePickerScreen extends HTMLElement {
+  #homeEl!: HTMLElement;
+  #recentListEl!: HTMLElement;
+  #statusEl!: HTMLElement;
+  #drivePanelEl!: HTMLElement;
+  #driveSearchInput!: HTMLInputElement;
+  #driveResultsEl!: HTMLElement;
+  #recentFiles: RecentFile[] = loadRecentFiles();
+  #searchDebounceHandle: ReturnType<typeof setTimeout> | null = null;
+  #searchRequestId = 0;
+
   connectedCallback(): void {
     this.innerHTML = `
       <style>
+        [hidden] {
+          display: none !important;
+        }
         .picker {
           display: flex;
           flex-direction: column;
           align-items: center;
           justify-content: center;
-          gap: 1.5rem;
+          gap: 1rem;
           height: 100%;
+          padding: 1rem;
+          box-sizing: border-box;
         }
         .picker__button {
           padding: 0.75rem 1.5rem;
@@ -23,30 +64,291 @@ export class FilePickerScreen extends HTMLElement {
           border-radius: 0.5rem;
           background: #fff;
         }
+        .picker__button:disabled {
+          opacity: 0.5;
+        }
+        .picker__status {
+          font-size: 0.85rem;
+          color: #555;
+          text-align: center;
+          max-width: 24rem;
+        }
+        .picker__recent {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 0.5rem;
+          max-width: 24rem;
+          width: 100%;
+        }
+        .picker__recent-label {
+          font-size: 0.85rem;
+          color: #555;
+          margin: 0;
+        }
+        .picker__item-list {
+          list-style: none;
+          margin: 0;
+          padding: 0;
+          width: 100%;
+          display: flex;
+          flex-direction: column;
+          gap: 0.4rem;
+        }
+        .picker__item {
+          width: 100%;
+          text-align: left;
+          padding: 0.5rem 0.75rem;
+          font-size: 0.95rem;
+          border: 1px solid #ddd;
+          border-radius: 0.4rem;
+          background: #fafafa;
+        }
+        .picker__home {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 1rem;
+          width: 100%;
+        }
+        .picker__drive-panel {
+          display: flex;
+          flex-direction: column;
+          gap: 0.5rem;
+          max-width: 24rem;
+          width: 100%;
+        }
+        .picker__back {
+          align-self: flex-start;
+          padding: 0.25rem 0;
+          font-size: 0.9rem;
+          border: none;
+          background: none;
+          color: #555;
+        }
+        .picker__drive-search {
+          width: 100%;
+          padding: 0.5rem 0.75rem;
+          font-size: 0.95rem;
+          border: 1px solid #ccc;
+          border-radius: 0.4rem;
+          box-sizing: border-box;
+        }
       </style>
       <div class="picker">
         <h1>webhome3d</h1>
-        <label class="picker__button">
-          Choose a .sh3d file
-          <input type="file" accept=".sh3d" hidden />
-        </label>
+        <div class="picker__home">
+          <div class="picker__recent"></div>
+          <label class="picker__button">
+            Choose a .sh3d file
+            <input type="file" accept=".sh3d" hidden />
+          </label>
+          <button type="button" class="picker__button picker__drive-button">
+            Open from Google Drive
+          </button>
+        </div>
+        <div class="picker__drive-panel" hidden>
+          <button type="button" class="picker__back">‹ Back</button>
+          <input
+            type="search"
+            class="picker__drive-search"
+            placeholder="Search .sh3d files…"
+          />
+          <ul class="picker__item-list picker__drive-results"></ul>
+        </div>
+        <p class="picker__status" hidden></p>
       </div>
     `;
 
-    const input = this.querySelector("input");
-    if (!input) throw new Error("FilePickerScreen: missing file input");
+    this.#homeEl = this.#require(".picker__home");
+    this.#recentListEl = this.#require(".picker__recent");
+    this.#statusEl = this.#require(".picker__status");
+    this.#drivePanelEl = this.#require(".picker__drive-panel");
+    this.#driveSearchInput = this.#require<HTMLInputElement>(".picker__drive-search");
+    this.#driveResultsEl = this.#require(".picker__drive-results");
+    this.#renderRecentFiles();
 
+    const input = this.#require<HTMLInputElement>("input[type=file]");
     input.addEventListener("change", () => {
       const file = input.files?.[0];
       if (!file) return;
-      this.dispatchEvent(
-        new CustomEvent<File>("file-selected", { detail: file, bubbles: true }),
-      );
+      this.#emitFileSelected(file);
     });
+
+    const driveButton = this.#require<HTMLButtonElement>(".picker__drive-button");
+
+    if (!isGoogleDriveConfigured()) {
+      driveButton.disabled = true;
+      driveButton.title =
+        "Set GOOGLE_DRIVE_CLIENT_ID in src/app/googleDriveConfig.ts first";
+    }
+
+    driveButton.addEventListener("click", () => {
+      void this.#openDrivePanel();
+    });
+
+    const backButton = this.#require<HTMLButtonElement>(".picker__back");
+    backButton.addEventListener("click", () => {
+      this.#closeDrivePanel();
+    });
+
+    this.#driveSearchInput.addEventListener("input", () => {
+      if (this.#searchDebounceHandle !== null) clearTimeout(this.#searchDebounceHandle);
+      this.#searchDebounceHandle = setTimeout(() => {
+        void this.#runDriveSearch(this.#driveSearchInput.value);
+      }, SEARCH_DEBOUNCE_MS);
+    });
+  }
+
+  async #openDrivePanel(): Promise<void> {
+    try {
+      await getAccessToken();
+      this.#homeEl.hidden = true;
+      this.#drivePanelEl.hidden = false;
+      this.#setStatus(null);
+      this.#driveSearchInput.value = "";
+      this.#driveSearchInput.focus();
+      await this.#runDriveSearch("");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.#setStatus(`Couldn't connect to Google Drive: ${message}`);
+      console.error(error);
+    }
+  }
+
+  #closeDrivePanel(): void {
+    this.#drivePanelEl.hidden = true;
+    this.#homeEl.hidden = false;
+    this.#setStatus(null);
+  }
+
+  async #runDriveSearch(searchTerm: string): Promise<void> {
+    const requestId = ++this.#searchRequestId;
+    try {
+      const accessToken = await getAccessToken();
+      const results = await searchDriveFiles(accessToken, searchTerm);
+      if (requestId !== this.#searchRequestId) return; // superseded by a newer search
+      this.#renderDriveResults(results);
+    } catch (error) {
+      if (requestId !== this.#searchRequestId) return;
+      const message = error instanceof Error ? error.message : String(error);
+      this.#setStatus(`Drive search failed: ${message}`);
+      console.error(error);
+    }
+  }
+
+  #renderDriveResults(results: DriveSearchResult[]): void {
+    if (results.length === 0) {
+      this.#driveResultsEl.innerHTML = `<li class="picker__status">No matching files</li>`;
+      return;
+    }
+    this.#driveResultsEl.innerHTML = results
+      .map(
+        (file) =>
+          `<li><button type="button" class="picker__item" data-id="${escapeHtml(
+            file.id,
+          )}">${escapeHtml(file.name)}</button></li>`,
+      )
+      .join("");
+    this.#driveResultsEl
+      .querySelectorAll<HTMLButtonElement>(".picker__item")
+      .forEach((button) => {
+        button.addEventListener("click", () => {
+          const id = button.dataset["id"];
+          const name = button.textContent ?? "";
+          if (!id) return;
+          this.#closeDrivePanel();
+          void this.#openDriveFile(id, name);
+        });
+      });
+  }
+
+  #renderRecentFiles(): void {
+    if (this.#recentFiles.length === 0) {
+      this.#recentListEl.innerHTML = "";
+      return;
+    }
+    this.#recentListEl.innerHTML = `
+      <p class="picker__recent-label">Recent</p>
+      <ul class="picker__item-list">
+        ${this.#recentFiles
+          .map(
+            (file) =>
+              `<li><button type="button" class="picker__item" data-id="${escapeHtml(
+                file.id,
+              )}">${escapeHtml(file.name)}</button></li>`,
+          )
+          .join("")}
+      </ul>
+    `;
+    this.#recentListEl
+      .querySelectorAll<HTMLButtonElement>(".picker__item")
+      .forEach((button) => {
+        button.addEventListener("click", () => {
+          const id = button.dataset["id"];
+          const file = this.#recentFiles.find((entry) => entry.id === id);
+          if (file) void this.#openDriveFile(file.id, file.name);
+        });
+      });
+  }
+
+  async #openDriveFile(id: string, name: string): Promise<void> {
+    this.#setStatus(`Opening "${name}"…`);
+    try {
+      const accessToken = await getAccessToken();
+      const blob = await downloadDriveFile(id, accessToken);
+      const file = new File([blob], name, {
+        type: blob.type || "application/octet-stream",
+      });
+      this.#recentFiles = withRecentFile(this.#recentFiles, {
+        id,
+        name,
+        lastOpened: Date.now(),
+      });
+      saveRecentFiles(this.#recentFiles);
+      this.#setStatus(null);
+      this.#emitFileSelected(file);
+    } catch (error) {
+      if (error instanceof DriveFileNotFoundError) {
+        this.#recentFiles = withoutRecentFile(this.#recentFiles, id);
+        saveRecentFiles(this.#recentFiles);
+        this.#renderRecentFiles();
+        this.#setStatus(`"${name}" is no longer available and was removed from Recent.`);
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      this.#setStatus(`Couldn't open "${name}": ${message}`);
+      console.error(error);
+    }
+  }
+
+  #emitFileSelected(file: File): void {
+    this.dispatchEvent(
+      new CustomEvent<File>("file-selected", { detail: file, bubbles: true }),
+    );
+  }
+
+  #setStatus(message: string | null): void {
+    this.#statusEl.textContent = message ?? "";
+    this.#statusEl.hidden = message === null;
+  }
+
+  #require<T extends Element>(selector: string): T {
+    const el = this.querySelector<T>(selector);
+    if (!el) throw new Error(`FilePickerScreen: missing ${selector}`);
+    return el;
   }
 }
 
 customElements.define("file-picker-screen", FilePickerScreen);
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
 declare global {
   interface HTMLElementTagNameMap {
