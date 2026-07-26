@@ -8,19 +8,22 @@ This file exists so a fresh session (or a fresh agent) can pick up exactly
 where this one left off without re-deriving decisions or re-discovering
 already-fixed bugs. Read this before re-reading the code.
 
-## Status: entry point + settings built, local-file picker → viewer working
+## Status: entry point + settings + deploy CI built, local-file picker → viewer working
 
 The touch-viability spike (`spike/`) is done, validated on a real phone, and
 has been **retired — `spike/` no longer exists in the working tree** (its
 history is still in git). The real app now lives at the repo root
 (`index.html` + `src/app/`) with a working local-file picker → viewer flow,
 trackpad-friendly pan/zoom, and a settings dialog (units, background image
-visibility/opacity) persisted to `localStorage`. **Next up is Google Drive
-integration** — see "Next steps" below. Do not re-litigate the decisions in
-the "Agreed product decisions" section, the "Entry point/structure
-decisions" section, or the "Settings decisions" section below; all three
-came out of dedicated sessions with the user (the first two from grilling
-sessions; settings from a direct, already-detailed feature request — see
+visibility/opacity) persisted to `localStorage`. A GitHub Actions →
+Cloudflare Pages deploy pipeline exists (`.github/workflows/deploy.yml`) but
+needs one-time manual account setup before it'll actually deploy — see
+"Deployment decisions" below. **Next up is Google Drive integration** — see
+"Next steps" below. Do not re-litigate the decisions in the "Agreed product
+decisions" section, the "Entry point/structure decisions" section, the
+"Settings decisions" section, or the "Deployment decisions" section below;
+all came out of dedicated sessions with the user (grilling sessions except
+settings, which came from a direct, already-detailed feature request — see
 that section for what was/wasn't asked about and why).
 
 ## Agreed product decisions (settled — do not re-ask)
@@ -58,8 +61,9 @@ that section for what was/wasn't asked about and why).
    of the plan/3D canvases.
 10. **Offline**: PWA caching the last-opened file(s) + app shell, so it
     works with weak/no signal on the go. Not built yet.
-11. **Hosting**: Vercel or Netlify (static hosting, HTTPS, custom domain,
-    git-push deploys). Not set up yet.
+11. **Hosting**: ~~Vercel or Netlify~~ — superseded by the "Deployment
+    decisions" section below (Cloudflare Pages). Kept here struck through
+    rather than deleted so it's clear this was reconsidered, not forgotten.
 12. **Default view**: 2D top-down plan on open, toggle to 3D.
 
 ## Entry point/structure decisions (settled — do not re-ask)
@@ -122,6 +126,62 @@ One implicit call worth recording:
 4. **The settings gear button lives only on the viewer screen**, not the
    picker — settings are about how the currently-open plan renders, and
    there's nothing to configure before a file is open.
+
+## Deployment decisions (settled — do not re-ask)
+
+Came out of a dedicated grilling session. Supersedes "Agreed product
+decisions" #11 (Vercel/Netlify).
+
+1. **No server-side component, now or after Drive integration.** Confirmed
+   by code inspection (nothing in `src/` calls `fetch`/`XMLHttpRequest`/reads
+   `process.env`) and by how Google's Picker/Drive API works for web apps:
+   client-side OAuth via an authorized JavaScript origin, no client secret,
+   `drive.file` scope token held entirely in the browser. The whole app can
+   stay a static site.
+2. **Host: Cloudflare Pages**, at the free `webhome3d.pages.dev` subdomain
+   (no custom domain (yet) — see #5).
+3. **Deploy mechanism: GitHub Actions builds, `wrangler pages deploy` pushes
+   the built `dist/` — not Cloudflare's native git integration.** Cloudflare
+   Pages' own git-clone-and-build step has community-reported flakiness with
+   git submodules, which this repo has (`vendor/sweethome3dts`). GitHub
+   Actions' `actions/checkout@v4` with `submodules: recursive` is solid.
+   (Confirmed the user's own past successful use of Cloudflare's native git
+   integration was on repos with no submodules, so that flakiness risk
+   specifically hadn't been tested for this repo — that's why Actions was
+   chosen over just trying native integration first.)
+4. **Trigger: auto-deploy on every push to `main`, no manual gate.** Solo
+   project — no separate release process to remember; Cloudflare Pages keeps
+   deployment history for one-click rollback if needed.
+5. **Access: fully public**, no Cloudflare Access gate. No data ever reaches
+   a server (everything runs client-side off a local file or, later, a
+   Drive token held in the browser), so there's no exposure risk from being
+   public, and a `pages.dev` subdomain isn't guessable/discoverable.
+6. **Quality gate: CI runs `npm run typecheck` and `npm test` before
+   deploying; either failing blocks the deploy.** Cheap, and catches a
+   broken push before it reaches the URL actually used on-device.
+7. **Node version pinned to `22.18.0`** in CI (matches local dev — see "How
+   to run right now") rather than a floating `22.x`, for reproducibility.
+
+Implemented as `.github/workflows/deploy.yml`. Requires manual one-time setup
+in the user's own Cloudflare/GitHub accounts (nothing here can be done by an
+agent without those credentials):
+
+- Cloudflare: create a scoped API token (My Profile → API Tokens → template
+  "Edit Cloudflare Workers", or a custom token with `Account > Cloudflare
+  Pages > Edit`) — not the Global API Key.
+- Cloudflare: the Pages project must exist *before* the first CI run —
+  `wrangler pages deploy` cannot auto-create a project non-interactively.
+  Run once, locally: `wrangler login` then
+  `wrangler pages project create webhome3d --production-branch=main`.
+- GitHub: add repo secrets `CLOUDFLARE_API_TOKEN` and
+  `CLOUDFLARE_ACCOUNT_ID` (Settings → Secrets and variables → Actions).
+  Account ID is visible in the Cloudflare dashboard sidebar, or via
+  `wrangler whoami`.
+
+Once deployed, `https://webhome3d.pages.dev` becomes the domain to register
+as an authorized JavaScript origin for the Drive OAuth client in "Next
+steps" #1 below — decide/finalize the domain before building that, since
+changing it later means revisiting the OAuth config.
 
 ## What's built so far
 
@@ -218,6 +278,11 @@ One implicit call worth recording:
   fixing real bugs in a dependency, applied via `postinstall`.
 - `README.md` — user-facing status doc; has more narrative detail on the
   bugs found and fixed than this handoff file does. Read it too.
+- `.github/workflows/deploy.yml` — CI/CD per the "Deployment decisions"
+  section above: typecheck + test, then build, then `wrangler pages deploy`
+  to Cloudflare Pages, on every push to `main`. **Won't succeed yet** until
+  the manual one-time Cloudflare/GitHub setup listed in that section is
+  done — that's on the user, not something to redo here.
 
 ## Architectural finding (confirmed, shapes future work)
 
@@ -357,8 +422,7 @@ free to re-sequence with the user if a dependency argues otherwise:
    `vendor-types.d.ts` and confirmed working (the `fixtures/sample.sh3d`
    fixture has 6 levels).
 3. **PWA shell + offline caching** (decision #10).
-4. **Hosting setup** on Vercel or Netlify (decision #11).
-5. **Editing UI** — deliberately last; needs its own design pass on top of
+4. **Editing UI** — deliberately last; needs its own design pass on top of
    the confirmed-inseparable `PlanController` interaction model (see
    "Architectural finding" above), plus the Drive write-back flow.
 
