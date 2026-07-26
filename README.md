@@ -33,6 +33,12 @@ the repo root:
   default metric regardless of browser locale) and background-image
   display (hidden by default, with an opacity slider) — every control
   applies and persists to `localStorage` immediately on change.
+- `.github/workflows/deploy.yml` — CI/CD: on every push to `main`, runs
+  typecheck + tests, builds, then deploys to Cloudflare Pages
+  (`webhome3d.pages.dev`) via `wrangler pages deploy`. No server-side
+  component exists or is planned — see HANDOFF.md's "Deployment decisions"
+  for why, and for the one-time manual Cloudflare/GitHub setup this
+  pipeline needs before it can actually deploy.
 - `src/engine/` — the typed wrapper boundary around the vendored engine.
 - `fixtures/sample.sh3d` — the real multi-level fixture used by
   `scripts/spike-check.mjs` (fed through the file picker via Playwright, not
