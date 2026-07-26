@@ -11,31 +11,56 @@ imported directly by source (not via its own build) so the app can use the
 real `Home`/`PlanComponent`/`HomeComponent3D` model instead of a
 reimplementation. Fine for personal, non-distributed use.
 
-## Current status: touch-viability spike
+## Current status: building the real app
 
-Before building the full app (file picker, level switcher, PWA shell), this
-repo currently contains a throwaway spike (`spike/`) that loads a real
-`.sh3d` file into the engine and validates whether its touch/gesture handling
-is usable on a phone — the engine is a JSweet-transpile-derived port of a
-Java desktop app, so this was unconfirmed going in.
+Touch viability has been confirmed (see "Touch-viability spike findings"
+below) and the throwaway `spike/` page has been retired. The app now lives at
+the repo root:
 
-### Running the spike
+- `index.html` + `src/app/` — the real app shell: a `<file-picker-screen>`
+  (plain `<input type="file">`; Google Drive is a planned additive second
+  source, not built yet) that hands a picked `File` to a
+  `<plan-viewer-screen>`, which loads it via `src/engine/loadHome.ts` and
+  mounts the plan/3D views via `src/engine/mountViewer.ts`. Picker ↔ viewer
+  navigation pushes minimal browser history state so the back button/gesture
+  returns to the picker. Default view is 2D top-down with a button to toggle
+  to 3D (both views are mounted up front; only one is shown at a time).
+  Recent-files support is deliberately deferred until Google Drive
+  integration lands, rather than building a throwaway local-file version.
+- `src/engine/` — the typed wrapper boundary around the vendored engine
+  (unchanged by this restructuring).
+- `fixtures/sample.sh3d` — the real multi-level fixture used by
+  `scripts/spike-check.mjs` (fed through the file picker via Playwright, not
+  served over HTTP).
+- `public/lib/stroke.min.js` — required unconditionally by the engine itself
+  (see comment in `index.html`), not spike-specific.
+
+### Running it
 
 ```sh
 nvm use 22.18.0
 npm install
-npm run dev            # serves spike/ at http://localhost:5183
-node scripts/spike-check.mjs   # headless Playwright check w/ iPhone 13 profile
+npm run dev            # serves the app at http://localhost:5183
+node scripts/spike-check.mjs   # headless Playwright regression check w/ iPhone 13 profile
 ```
+
+## Touch-viability spike findings
+
+Before building the full app, this repo contained a throwaway spike
+(`spike/`, now removed) that loaded a real `.sh3d` file into the engine and
+validated whether its touch/gesture handling is usable on a phone — the
+engine is a JSweet-transpile-derived port of a Java desktop app, so this was
+unconfirmed going in. The findings below remain valid; `scripts/spike-check.mjs`
+now drives the real app instead of the retired spike page.
 
 ### Findings
 
-**Rendering: works.** `scripts/spike-check.mjs` loads
-`spike/public/sample.sh3d` (a real multi-room, multi-level fixture) and
-confirms `#status` reports `Loaded "SweetHome3DExample6.sh3d" — levels: 6,
-rooms: 15, walls: 44, furniture: 125, floor area: 245.1 m²` with zero console
-errors, and screenshots show an actual rendered 2D floor plan and 3D interior
-(not a blank canvas).
+**Rendering: works.** `scripts/spike-check.mjs` loads `fixtures/sample.sh3d`
+(a real multi-room, multi-level fixture) through the app's file picker and
+confirms the viewer's status bar reports `Loaded "SweetHome3DExample6.sh3d"
+— levels: 6, rooms: 15, walls: 44, furniture: 125, floor area: 245.1 m²` with
+zero console errors, and screenshots show an actual rendered 2D floor plan
+and 3D interior (not a blank canvas).
 
 Getting there required working around several genuine bugs in the vendored
 engine and its dependencies — see the code comments in
@@ -113,14 +138,15 @@ exercised even in manual testing and remain unconfirmed.
 
 ### Real-device confirmation
 
-Tested on an actual phone (Wi-Fi LAN, `vite --host`) against the same spike
-page and fixture: 3D orbit-drag, 2D tap-to-select, and 2D single-finger pan
-all work as expected. Touch viability for this engine is now considered
-confirmed — the spike has served its purpose and the project can move on to
-building the full app on this engine.
+Tested on an actual phone (Wi-Fi LAN, `vite --host`) against the spike page
+and fixture that existed at the time: 3D orbit-drag, 2D tap-to-select, and 2D
+single-finger pan all work as expected. Touch viability for this engine is
+now considered confirmed — the spike has served its purpose, `spike/` has
+been retired, and the project has moved on to building the full app (see
+"Current status" above).
 
-### Out of scope for this spike (future work)
+### Still to build (not part of the spike)
 
 Google Drive integration (OAuth `drive.file` + Picker), PWA/offline caching,
-level-switcher UI, recent-files list, and any app-chrome UI framework
-decisions are all deliberately not part of this spike.
+level-switcher UI, recent-files list, and editing UI. See HANDOFF.md for the
+current priority order.

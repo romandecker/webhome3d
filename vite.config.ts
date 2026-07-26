@@ -6,7 +6,6 @@ const vendorSrc = fileURLToPath(
 );
 
 export default defineConfig({
-  root: "spike",
   resolve: {
     alias: {
       "sweethome3dts/": `${vendorSrc}/`,
@@ -30,9 +29,5 @@ export default defineConfig({
       "gl-matrix",
       "jszip",
     ],
-  },
-  build: {
-    outDir: "../dist",
-    emptyOutDir: true,
   },
 });
