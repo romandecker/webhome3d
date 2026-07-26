@@ -1,0 +1,3 @@
+[submodule "vendor/sweethome3dts"]
+	path = vendor/sweethome3dts
+	url = https://github.com/FlySkyPie/SweetHome3DTS.git

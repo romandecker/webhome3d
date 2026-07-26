@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
+    <title>webhome3d spike</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        touch-action: none;
+        font-family: system-ui, sans-serif;
+      }
+      #status {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 10;
+        background: #222;
+        color: #fff;
+        padding: 6px 10px;
+        font-size: 12px;
+        white-space: pre-wrap;
+      }
+      #home-plan,
+      #home-3d-view {
+        position: absolute;
+        top: 32px;
+        width: 50%;
+        height: calc(100% - 32px);
+      }
+      #home-plan {
+        left: 0;
+      }
+      #home-3d-view {
+        left: 50%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="status">loading…</div>
+    <div id="home-plan"></div>
+    <canvas id="home-3d-view"></canvas>
+    <!--
+      Must load before main.ts (and before any module that imports
+      @flyskypie/j4ts-awtgeom etc.). This legacy, non-module script defines
+      `java.awt.BasicStroke` (a JSweet-transpiled port of OpenJDK's Pisces
+      stroke rasterizer) as a real global side effect. It is NOT part of the
+      @flyskypie/j4ts-* npm packages — those only declare BasicStroke's type,
+      they never implement it at runtime. The vendored engine's own
+      vendor/sweethome3dts/index.html loads this exact same file the same
+      way (see vendor/sweethome3dts/public/lib/stroke.min.js); without it,
+      PlanComponent.initStatics() throws "java.awt.BasicStroke is not a
+      constructor" the instant PlanComponent.js is imported, because it
+      calls `new java.awt.BasicStroke(...)` at module-load time.
+    -->
+    <script type="text/javascript" src="/lib/stroke.min.js"></script>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

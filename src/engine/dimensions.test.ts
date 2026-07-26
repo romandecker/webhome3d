@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+import type {
+  Home,
+  HomePieceOfFurniture,
+  Room,
+  Wall,
+} from "sweethome3dts/SweetHome3D";
+import {
+  formatAreaM2,
+  formatLengthCm,
+  getFurnitureDimensions,
+  getRoomDimensions,
+  getTotalFloorAreaM2,
+  getWallDimensions,
+  measureDistanceCm,
+} from "./dimensions.js";
+
+function mockWall(overrides: Partial<Wall> = {}): Wall {
+  return {
+    getXStart: () => 0,
+    getYStart: () => 0,
+    getXEnd: () => 300,
+    getYEnd: () => 0,
+    getLength: () => 300,
+    getThickness: () => 10,
+    getHeight: () => 250,
+    ...overrides,
+  } as Wall;
+}
+
+function mockRoom(overrides: Partial<Room> = {}): Room {
+  return {
+    getName: () => "Living Room",
+    getArea: () => 200_000,
+    ...overrides,
+  } as Room;
+}
+
+function mockFurniture(
+  overrides: Partial<HomePieceOfFurniture> = {},
+): HomePieceOfFurniture {
+  return {
+    getName: () => "Sofa",
+    getWidth: () => 200,
+    getDepth: () => 90,
+    getHeight: () => 85,
+    ...overrides,
+  } as HomePieceOfFurniture;
+}
+
+function mockHome(rooms: Room[]): Home {
+  return {
+    getRooms: () => rooms,
+  } as Home;
+}
+
+describe("formatLengthCm", () => {
+  it("appends the cm unit", () => {
+    expect(formatLengthCm(300)).toBe("300 cm");
+  });
+
+  it("rounds to 1 decimal place", () => {
+    expect(formatLengthCm(300.456)).toBe("300.5 cm");
+  });
+
+  it("handles zero", () => {
+    expect(formatLengthCm(0)).toBe("0 cm");
+  });
+});
+
+describe("formatAreaM2", () => {
+  it("converts cm² to m² and appends the unit", () => {
+    // 200,000 cm² = 20 m²
+    expect(formatAreaM2(200_000)).toBe("20 m²");
+  });
+
+  it("rounds to 1 decimal place", () => {
+    // 245,678 cm² = 24.5678 m² -> 24.6 m²
+    expect(formatAreaM2(245_678)).toBe("24.6 m²");
+  });
+
+  it("handles zero", () => {
+    expect(formatAreaM2(0)).toBe("0 m²");
+  });
+});
+
+describe("getWallDimensions", () => {
+  it("extracts length, thickness, and height from a wall", () => {
+    const wall = mockWall({
+      getLength: () => 415.3,
+      getThickness: () => 12,
+      getHeight: () => 250,
+    });
+
+    expect(getWallDimensions(wall)).toEqual({
+      kind: "wall",
+      lengthCm: 415.3,
+      thicknessCm: 12,
+      heightCm: 250,
+    });
+  });
+
+  it("allows a null height (wall uses the home's default level height)", () => {
+    const wall = mockWall({ getHeight: () => null });
+
+    expect(getWallDimensions(wall).heightCm).toBeNull();
+  });
+});
+
+describe("getRoomDimensions", () => {
+  it("extracts the name and area from a room", () => {
+    const room = mockRoom({ getName: () => "Kitchen", getArea: () => 150_000 });
+
+    expect(getRoomDimensions(room)).toEqual({
+      kind: "room",
+      name: "Kitchen",
+      areaCm2: 150_000,
+    });
+  });
+
+  it("allows a null name (unnamed room)", () => {
+    const room = mockRoom({ getName: () => null });
+
+    expect(getRoomDimensions(room).name).toBeNull();
+  });
+});
+
+describe("getFurnitureDimensions", () => {
+  it("extracts name, width, depth, and height from a furniture piece", () => {
+    const piece = mockFurniture({
+      getName: () => "Dining Table",
+      getWidth: () => 180,
+      getDepth: () => 90,
+      getHeight: () => 75,
+    });
+
+    expect(getFurnitureDimensions(piece)).toEqual({
+      kind: "furniture",
+      name: "Dining Table",
+      widthCm: 180,
+      depthCm: 90,
+      heightCm: 75,
+    });
+  });
+});
+
+describe("measureDistanceCm", () => {
+  it("computes the Euclidean distance between two points", () => {
+    // classic 3-4-5 triangle
+    expect(measureDistanceCm(0, 0, 300, 400)).toBe(500);
+  });
+
+  it("returns 0 for identical points", () => {
+    expect(measureDistanceCm(120, 45, 120, 45)).toBe(0);
+  });
+
+  it("handles negative coordinates", () => {
+    expect(measureDistanceCm(-100, -100, 200, -100)).toBe(300);
+  });
+});
+
+describe("getTotalFloorAreaM2", () => {
+  it("sums the area of multiple rooms and converts to m²", () => {
+    const home = mockHome([
+      mockRoom({ getArea: () => 150_000 }), // 15 m²
+      mockRoom({ getArea: () => 100_000 }), // 10 m²
+    ]);
+
+    expect(getTotalFloorAreaM2(home)).toBe(25);
+  });
+
+  it("returns 0 for a home with no rooms", () => {
+    const home = mockHome([]);
+
+    expect(getTotalFloorAreaM2(home)).toBe(0);
+  });
+});
