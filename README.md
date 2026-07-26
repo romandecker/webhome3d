@@ -27,8 +27,13 @@ the repo root:
   to 3D (both views are mounted up front; only one is shown at a time).
   Recent-files support is deliberately deferred until Google Drive
   integration lands, rather than building a throwaway local-file version.
-- `src/engine/` — the typed wrapper boundary around the vendored engine
-  (unchanged by this restructuring).
+  Two-finger trackpad pan/pinch-zoom on the 2D plan is also wired up
+  (desktop use — the engine's own mouse-wheel handling didn't support it).
+  A settings gear button opens a dialog for units (metric/imperial,
+  default metric regardless of browser locale) and background-image
+  display (hidden by default, with an opacity slider) — every control
+  applies and persists to `localStorage` immediately on change.
+- `src/engine/` — the typed wrapper boundary around the vendored engine.
 - `fixtures/sample.sh3d` — the real multi-level fixture used by
   `scripts/spike-check.mjs` (fed through the file picker via Playwright, not
   served over HTTP).

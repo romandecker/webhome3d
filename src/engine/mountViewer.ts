@@ -1,5 +1,7 @@
 import "./vendorGlobalCompat.js";
 import { DefaultUserPreferences } from "sweethome3dts/UserPreferences";
+import type { UserPreferences } from "sweethome3dts/UserPreferences";
+import { LengthUnit } from "sweethome3dts/LengthUnit";
 import {
   HomeController,
   type Home,
@@ -7,12 +9,24 @@ import {
 } from "sweethome3dts/SweetHome3D";
 import type { PlanComponent } from "sweethome3dts/PlanComponent";
 import { WebHome3DViewFactory } from "./viewFactory.js";
+import {
+  setBackgroundImageDisplaySettings,
+  type BackgroundImageDisplaySettings,
+} from "./backgroundImageOverride.js";
+import type { UnitSystem } from "./dimensions.js";
 
 export interface MountedViewer {
   home: Home;
   controller: HomeController;
+  preferences: UserPreferences;
+  planView: PlanComponent;
   planElement: HTMLElement;
   view3DElement: HTMLElement;
+}
+
+export interface InitialViewerSettings {
+  unit: UnitSystem;
+  backgroundImage: BackgroundImageDisplaySettings;
 }
 
 /**
@@ -26,8 +40,12 @@ export function mountViewer(
   home: Home,
   planContainerId: string,
   view3DContainerId: string,
+  settings: InitialViewerSettings,
 ): MountedViewer {
   const preferences = new DefaultUserPreferences();
+  applyUnit(preferences, settings.unit);
+  setBackgroundImageDisplaySettings(settings.backgroundImage);
+
   const viewFactory = new WebHome3DViewFactory(
     planContainerId,
     view3DContainerId,
@@ -49,8 +67,24 @@ export function mountViewer(
     .getHTMLElement();
 
   attachTrackpadGestures(planElement, planController, planView);
+  // setBackgroundImageDisplaySettings above ran before this PlanComponent
+  // existed, so the very first paint needs an explicit nudge — later
+  // changes made through this same setter take effect on their own next
+  // repaint, but this initial one isn't triggered by anything else.
+  planView.repaint();
 
-  return { home, controller, planElement, view3DElement };
+  return { home, controller, preferences, planView, planElement, view3DElement };
+}
+
+/**
+ * `DefaultUserPreferences`'s constructor picks CENTIMETER or INCH based on
+ * `Locale.getDefault()` (see vendor/sweethome3dts/src/UserPreferences/DefaultUserPreferences.js) —
+ * we want metric by default regardless of the browser's locale, with the
+ * user able to opt into imperial via settings, so we always set it
+ * explicitly afterwards rather than relying on that locale guess.
+ */
+export function applyUnit(preferences: UserPreferences, unit: UnitSystem): void {
+  preferences.setUnit(unit === "imperial" ? LengthUnit.INCH : LengthUnit.CENTIMETER);
 }
 
 /**
