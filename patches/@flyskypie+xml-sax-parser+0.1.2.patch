@@ -1,0 +1,69 @@
+diff --git a/node_modules/@flyskypie/xml-sax-parser/jssaxparser/LocatorImpls.js b/node_modules/@flyskypie/xml-sax-parser/jssaxparser/LocatorImpls.js
+index e5010fd..8d1a6cf 100644
+--- a/node_modules/@flyskypie/xml-sax-parser/jssaxparser/LocatorImpls.js
++++ b/node_modules/@flyskypie/xml-sax-parser/jssaxparser/LocatorImpls.js
+@@ -119,8 +119,8 @@ Parameters:
+  **/
+ export class Locator2Impl extends LocatorImpl {
+     constructor(locator) {
++        super(locator); // 'columnNumber', 'lineNumber', 'publicId', 'systemId'
+         if (locator) {
+-            super(locator); // 'columnNumber', 'lineNumber', 'publicId', 'systemId'
+             let properties = ['encoding', 'version'];
+             for (let i = 0; i < properties.length; i++) {
+                 this[properties[i]] = locator[properties[i]];
+diff --git a/node_modules/@flyskypie/xml-sax-parser/jssaxparser/Reader.js b/node_modules/@flyskypie/xml-sax-parser/jssaxparser/Reader.js
+index fbe529f..9095ca5 100644
+--- a/node_modules/@flyskypie/xml-sax-parser/jssaxparser/Reader.js
++++ b/node_modules/@flyskypie/xml-sax-parser/jssaxparser/Reader.js
+@@ -55,6 +55,7 @@ export class Reader {
+ 
+ export class StringReader extends Reader {
+     constructor(s) { // String
++        super();
+         this.s = s; // Not part of the interface nor formally a part of the class
+         this.nextIdx = 0;
+         this.markIdx = 0;
+diff --git a/node_modules/@flyskypie/xml-sax-parser/jssaxparser/XMLFilterImpls.js b/node_modules/@flyskypie/xml-sax-parser/jssaxparser/XMLFilterImpls.js
+index e49edc6..d96d315 100644
+--- a/node_modules/@flyskypie/xml-sax-parser/jssaxparser/XMLFilterImpls.js
++++ b/node_modules/@flyskypie/xml-sax-parser/jssaxparser/XMLFilterImpls.js
+@@ -202,7 +202,7 @@ export class XMLFilterImpl {
+ export class XMLFilterImpl2 extends XMLFilterImpl {
+     constructor(parent) {
+         // If there is no parent and it is not set subsequently by setParent(), this class can only be used for event consuming
+-        return XMLFilterImpl.call(this, parent);
++        super(parent);
+     }
+ 
+     toString() {
+diff --git a/node_modules/@flyskypie/xml-sax-parser/jssaxparser/exceptions/index.js b/node_modules/@flyskypie/xml-sax-parser/jssaxparser/exceptions/index.js
+index 42ab903..bd1bc21 100644
+--- a/node_modules/@flyskypie/xml-sax-parser/jssaxparser/exceptions/index.js
++++ b/node_modules/@flyskypie/xml-sax-parser/jssaxparser/exceptions/index.js
+@@ -19,14 +19,14 @@ export class SAXException extends Error {
+ // http://www.saxproject.org/apidoc/org/xml/sax/SAXNotSupportedException.html
+ export class SAXNotSupportedException extends SAXException {
+     constructor(msg) { // java.lang.Exception
+-        this.message = msg || '';
++        super(msg || '');
+     }
+ }
+ 
+ // http://www.saxproject.org/apidoc/org/xml/sax/SAXNotRecognizedException.html
+ export class SAXNotRecognizedException extends SAXException {
+     constructor(msg) { // java.lang.Exception
+-        this.message = msg || '';
++        super(msg || '');
+     }
+ }
+ 
+@@ -35,7 +35,7 @@ export class SAXNotRecognizedException extends SAXException {
+ // http://www.saxproject.org/apidoc/org/xml/sax/SAXParseException.html
+ export class SAXParseException extends SAXException {
+     constructor(msg, locator) { // java.lang.Exception //
+-        this.message = msg || '';
++        super(msg || '');
+         this.locator = locator;
+     }
+ 
