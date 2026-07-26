@@ -57,6 +57,7 @@ declare module "sweethome3dts/SweetHome3D" {
 
   export class PlanController {
     getView(): EngineView;
+    zoom(factor: number): void;
   }
 
   export interface ViewFactory {
@@ -151,6 +152,8 @@ declare module "sweethome3dts/PlanComponent" {
     setScale(scale: number): void;
     getScale(): number;
     revalidate(): void;
+    moveView(dx: number, dy: number): void;
+    convertPixelToLength(pixel: number): number;
   }
 }
 

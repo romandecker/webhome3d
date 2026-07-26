@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.spike-check-out/
 .history/
 *.log
 .DS_Store

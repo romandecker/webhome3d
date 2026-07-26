@@ -1,0 +1,143 @@
+import { loadHomeFromUrl } from "../engine/loadHome.ts";
+import { mountViewer } from "../engine/mountViewer.ts";
+import { getTotalFloorAreaM2 } from "../engine/dimensions.ts";
+
+type ViewMode = "2d" | "3d";
+
+/**
+ * Default view is 2D top-down, toggled to 3D — per HANDOFF.md decision #12.
+ * Both containers are mounted immediately (mountViewer wires up both views
+ * regardless of which is visible); only one is shown at a time via CSS.
+ */
+export class PlanViewerScreen extends HTMLElement {
+  #statusEl!: HTMLElement;
+  #planEl!: HTMLElement;
+  #view3DEl!: HTMLElement;
+  #toggleButton!: HTMLButtonElement;
+  #mode: ViewMode = "2d";
+  #objectUrl: string | null = null;
+
+  connectedCallback(): void {
+    this.innerHTML = `
+      <style>
+        .viewer {
+          position: relative;
+          height: 100%;
+        }
+        .viewer__bar {
+          position: fixed;
+          top: 0;
+          left: 0;
+          right: 0;
+          z-index: 10;
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          background: #222;
+          color: #fff;
+          padding: 6px 10px;
+          font-size: 12px;
+        }
+        .viewer__status {
+          flex: 1;
+          white-space: pre-wrap;
+        }
+        .viewer__bar button {
+          font-size: 12px;
+          padding: 4px 8px;
+        }
+        .viewer__plan,
+        .viewer__3d {
+          position: absolute;
+          top: 32px;
+          left: 0;
+          width: 100%;
+          height: calc(100% - 32px);
+        }
+        .viewer__plan.is-hidden,
+        .viewer__3d.is-hidden {
+          display: none;
+        }
+      </style>
+      <div class="viewer">
+        <div class="viewer__bar">
+          <button type="button" class="viewer__back">← Files</button>
+          <div class="viewer__status">loading…</div>
+          <button type="button" class="viewer__toggle">3D</button>
+        </div>
+        <div id="home-plan" class="viewer__plan"></div>
+        <canvas id="home-3d-view" class="viewer__3d is-hidden"></canvas>
+      </div>
+    `;
+
+    this.#statusEl = this.#require(".viewer__status");
+    this.#planEl = this.#require("#home-plan");
+    this.#view3DEl = this.#require("#home-3d-view");
+    this.#toggleButton = this.#require<HTMLButtonElement>(".viewer__toggle");
+
+    this.#require(".viewer__back").addEventListener("click", () => {
+      history.back();
+    });
+    this.#toggleButton.addEventListener("click", () => {
+      this.#setMode(this.#mode === "2d" ? "3d" : "2d");
+    });
+  }
+
+  disconnectedCallback(): void {
+    if (this.#objectUrl) URL.revokeObjectURL(this.#objectUrl);
+  }
+
+  loadFile(file: File): void {
+    const url = URL.createObjectURL(file);
+    this.#objectUrl = url;
+
+    loadHomeFromUrl(url, (progress) => {
+      this.#statusEl.textContent = `Loading… ${Math.round(progress.percentage * 100)}%`;
+    })
+      .then((home) => {
+        mountViewer(home, "home-plan", "home-3d-view");
+        const levelCount = home.getLevels().length || 1;
+        const totalAreaM2 = getTotalFloorAreaM2(home);
+        this.#statusEl.textContent =
+          `Loaded "${home.getName() ?? file.name}" — levels: ${levelCount}, ` +
+          `rooms: ${home.getRooms().length}, walls: ${home.getWalls().length}, ` +
+          `furniture: ${home.getFurniture().length}, floor area: ${totalAreaM2.toFixed(1)} m²`;
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        this.#statusEl.textContent = `Error: ${message}`;
+        console.error(error);
+      });
+    // Not revoked here: the engine treats embedded resources (textures,
+    // furniture models) as zip-internal URLs resolved lazily against this
+    // same blob URL, well after the initial home parse resolves. Revoking
+    // eagerly breaks those later fetches. See disconnectedCallback for the
+    // actual cleanup point.
+  }
+
+  #setMode(mode: ViewMode): void {
+    this.#mode = mode;
+    this.#planEl.classList.toggle("is-hidden", mode !== "2d");
+    this.#view3DEl.classList.toggle("is-hidden", mode !== "3d");
+    this.#toggleButton.textContent = mode === "2d" ? "3D" : "2D";
+    // PlanComponent/HomeComponent3D only recompute their canvas size on a
+    // window "resize" event (see their windowResizeListener); a CSS
+    // display:none -> visible toggle alone leaves a just-shown view's canvas
+    // stuck at the zero size it had while hidden.
+    window.dispatchEvent(new Event("resize"));
+  }
+
+  #require<T extends Element>(selector: string): T {
+    const el = this.querySelector<T>(selector);
+    if (!el) throw new Error(`PlanViewerScreen: missing ${selector}`);
+    return el;
+  }
+}
+
+customElements.define("plan-viewer-screen", PlanViewerScreen);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "plan-viewer-screen": PlanViewerScreen;
+  }
+}

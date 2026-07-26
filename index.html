@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
+    <title>webhome3d</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        touch-action: none;
+        font-family: system-ui, sans-serif;
+      }
+      #app {
+        height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <!--
+      Must load before any module that imports @flyskypie/j4ts-awtgeom etc.
+      This legacy, non-module script defines `java.awt.BasicStroke` (a
+      JSweet-transpiled port of OpenJDK's Pisces stroke rasterizer) as a real
+      global side effect. It is NOT part of the @flyskypie/j4ts-* npm
+      packages — those only declare BasicStroke's type, they never implement
+      it at runtime. Without it, PlanComponent.initStatics() throws "java.awt.
+      BasicStroke is not a constructor" the instant PlanComponent.js is
+      imported, because it calls `new java.awt.BasicStroke(...)` at
+      module-load time.
+    -->
+    <script type="text/javascript" src="/lib/stroke.min.js"></script>
+    <script type="module" src="/src/app/main.ts"></script>
+  </body>
+</html>

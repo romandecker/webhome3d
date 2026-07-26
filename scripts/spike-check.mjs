@@ -1,8 +1,17 @@
+// Playwright regression check for the vendored SweetHome3DTS engine —
+// drives the real app (not a throwaway spike page) so it exercises
+// production code paths. Kept around per HANDOFF.md so a future
+// vendor/sweethome3dts submodule upgrade can be re-validated without
+// re-discovering the same rendering/touch bugs from scratch.
 import { chromium, devices } from "playwright";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-const OUT_DIR =
-  "/private/tmp/claude-501/-Users-romande-projects-webhome3d/f25f13c3-3da2-4ef6-ae06-7c2866feacca/scratchpad";
+const OUT_DIR = fileURLToPath(new URL("../.spike-check-out", import.meta.url));
+const FIXTURE_PATH = fileURLToPath(
+  new URL("../fixtures/sample.sh3d", import.meta.url),
+);
+mkdirSync(OUT_DIR, { recursive: true });
 
 const iPhone = devices["iPhone 13"];
 
@@ -18,13 +27,23 @@ page.on("pageerror", (err) => consoleErrors.push(`pageerror: ${err.message}`));
 
 await page.goto("http://localhost:5183/", { waitUntil: "load" });
 
-// Wait for either a successful load or an error message in #status.
+// The input is visually hidden (its <label> is the clickable surface), so
+// wait for "attached" rather than Playwright's default "visible" state.
+await page.waitForSelector("file-picker-screen input[type=file]", {
+  state: "attached",
+});
+await page.setInputFiles("file-picker-screen input[type=file]", FIXTURE_PATH);
+
+const statusSelector = "plan-viewer-screen .viewer__status";
+
+// Wait for either a successful load or an error message in the status bar.
 try {
   await page.waitForFunction(
-    () => {
-      const el = document.getElementById("status");
+    (selector) => {
+      const el = document.querySelector(selector);
       return el && (el.textContent?.includes("Loaded") || el.textContent?.includes("Error"));
     },
+    statusSelector,
     { timeout: 30000 },
   );
 } catch (timeoutErr) {
@@ -33,7 +52,7 @@ try {
   await page.screenshot({ path: `${OUT_DIR}/spike-00-timeout.png` });
 }
 
-const statusText = await page.textContent("#status");
+const statusText = await page.textContent(statusSelector);
 await page.screenshot({ path: `${OUT_DIR}/spike-01-loaded.png` });
 
 const result = {
@@ -43,6 +62,10 @@ const result = {
 
 if (statusText?.includes("Loaded")) {
   // --- Touch test 1: drag/orbit on the 3D canvas ---
+  // 3D view is hidden by default (2D-first, per decision #12) — toggle to it.
+  await page.click("plan-viewer-screen .viewer__toggle");
+  await page.waitForSelector("#home-3d-view:not(.is-hidden)");
+
   const canvas = await page.$("#home-3d-view");
   const box = await canvas.boundingBox();
   const cx = box.x + box.width / 2;
@@ -56,6 +79,10 @@ if (statusText?.includes("Loaded")) {
   await page.screenshot({ path: `${OUT_DIR}/spike-03-after-3d-drag.png` });
 
   // --- Touch test 2: tap-to-select on the 2D plan ---
+  // Toggle back to 2D.
+  await page.click("plan-viewer-screen .viewer__toggle");
+  await page.waitForSelector("#home-plan:not(.is-hidden)");
+
   const planBox = await (await page.$("#home-plan")).boundingBox();
   const tapX = planBox.x + planBox.width / 2;
   const tapY = planBox.y + planBox.height / 2;
