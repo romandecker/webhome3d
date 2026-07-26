@@ -8,16 +8,20 @@ This file exists so a fresh session (or a fresh agent) can pick up exactly
 where this one left off without re-deriving decisions or re-discovering
 already-fixed bugs. Read this before re-reading the code.
 
-## Status: entry point/structure built, local-file picker → viewer working
+## Status: entry point + settings built, local-file picker → viewer working
 
 The touch-viability spike (`spike/`) is done, validated on a real phone, and
 has been **retired — `spike/` no longer exists in the working tree** (its
 history is still in git). The real app now lives at the repo root
-(`index.html` + `src/app/`) with a working local-file picker → viewer flow.
-**Next up is Google Drive integration** — see "Next steps" below. Do not
-re-litigate the decisions in the "Agreed product decisions" section, nor the
-"Entry point/structure decisions" section below; both came out of dedicated
-grilling sessions with the user.
+(`index.html` + `src/app/`) with a working local-file picker → viewer flow,
+trackpad-friendly pan/zoom, and a settings dialog (units, background image
+visibility/opacity) persisted to `localStorage`. **Next up is Google Drive
+integration** — see "Next steps" below. Do not re-litigate the decisions in
+the "Agreed product decisions" section, the "Entry point/structure
+decisions" section, or the "Settings decisions" section below; all three
+came out of dedicated sessions with the user (the first two from grilling
+sessions; settings from a direct, already-detailed feature request — see
+that section for what was/wasn't asked about and why).
 
 ## Agreed product decisions (settled — do not re-ask)
 
@@ -87,6 +91,38 @@ these shape everything under "What's built so far" below.
    Playwright's `setInputFiles`) instead of the deleted spike page — this
    makes it a stronger regression check since it exercises production code.
 
+## Settings decisions (settled — do not re-ask)
+
+Came from a direct, already-fairly-specified feature request (units default,
+a settings dialog, hide/show + opacity for the background image, persisted
+to `localStorage`) — most of it wasn't ambiguous enough to warrant grilling.
+One implicit call worth recording:
+
+1. **"All units" includes our own status-bar floor-area readout, not just
+   the engine's native plan labels.** The engine's own room-area labels
+   (e.g. "265 sq ft") are governed by `UserPreferences`' unit setting, but
+   the app's status bar text was a separate, hardcoded-metric readout we
+   built ourselves (`getTotalFloorAreaM2`). Interpreted "switch **all**
+   units" as meaning both surfaces should track the same setting
+   consistently, not just the engine's — see `formatTotalFloorArea` in
+   `dimensions.ts`.
+2. **Background image visibility/opacity is an app-level display setting,
+   not a mutation of the loaded Home.** The .sh3d file's own
+   `BackgroundImage.isVisible()` flag is left untouched; our setting fully
+   overrides whether it's drawn at all, regardless of what the file says.
+   Chosen to avoid polluting the loaded `Home` object's state (relevant once
+   editing/save lands — decision #4 in "Agreed product decisions") and
+   because "we add a setting to show it" reads as our setting being
+   authoritative, not a secondary toggle contingent on the file's own state.
+3. **Settings apply and persist live, no separate Apply/Cancel step.** Every
+   control in the settings dialog (unit radios, show-background-image
+   checkbox, opacity slider) writes to `localStorage` and updates the
+   mounted viewer immediately on change — matches wanting to see the effect
+   (e.g. opacity) while adjusting it.
+4. **The settings gear button lives only on the viewer screen**, not the
+   picker — settings are about how the currently-open plan renders, and
+   there's nothing to configure before a file is open.
+
 ## What's built so far
 
 - Strict-TS/Vite/Vitest scaffold at the repo root (`package.json`,
@@ -98,10 +134,12 @@ these shape everything under "What's built so far" below.
   engine:
   - `vendor-types.d.ts` — hand-written ambient types for the engine classes
     we actually use (`Home`, `Room`, `Wall`, `HomePieceOfFurniture`,
-    `HomeDoorOrWindow`, `Level`, `HomeController`, `PlanController`,
-    `HomeController3D`, `ViewFactory`, `HomeRecorder`,
-    `UserPreferences`/`DefaultUserPreferences`, `PlanComponent`,
-    `HomeComponent3D`, plus a few compat-shim-only modules).
+    `HomeDoorOrWindow`, `Level`, `BackgroundImage`, `HomeController`,
+    `PlanController`, `HomeController3D`, `ViewFactory`, `HomeRecorder`,
+    `UserPreferences`/`DefaultUserPreferences`, `LengthUnit`, `PlanComponent`
+    (including a few of its private-ish internals — see
+    `backgroundImageOverride.ts`), `HomeComponent3D`, plus a few
+    compat-shim-only modules).
   - `loadHome.ts` — `loadHomeFromUrl(url, onProgress?)`, wraps
     `HomeRecorder.readHome`. Works with `blob:` URLs from
     `URL.createObjectURL(file)` — the path Drive-downloaded files will use.
@@ -109,13 +147,30 @@ these shape everything under "What's built so far" below.
     caller-chosen container ids (the vendor's own `JSViewFactory` hardcodes
     `"home-plan"`/`"home-3D-view"`).
   - `mountViewer.ts` — wires `HomeController` + `WebHome3DViewFactory` +
-    `DefaultUserPreferences` together, and attaches trackpad-friendly wheel
+    `DefaultUserPreferences` together; attaches trackpad-friendly wheel
     handling (2D pan on both axes + `ctrlKey` pinch-to-zoom) that overrides
-    the engine's own mouse-wheel-only behavior — see "Known gotchas" below.
+    the engine's own mouse-wheel-only behavior; applies the initial unit +
+    background-image settings via `applyUnit`/`setBackgroundImageDisplaySettings`
+    (see "Known gotchas" below for both). Returns `preferences` and
+    `planView` on `MountedViewer` now too, so callers (the settings dialog)
+    can change unit/background-image settings live without remounting.
   - `dimensions.ts` + `dimensions.test.ts` — pure, DOM-free dimension/area
-    helpers, fully unit-tested (16 tests, Vitest). **This is the pattern to
-    extend** for future measurement-related logic — keep it DOM-free and
-    tested, same seam.
+    helpers, fully unit-tested. Exports `UnitSystem = "metric" | "imperial"`
+    (the canonical definition — `settings.ts` re-exports it rather than
+    redeclaring) and `formatTotalFloorArea(home, unit)` for the unit-aware
+    status-bar readout. **This is the pattern to extend** for future
+    measurement-related logic — keep it DOM-free and tested, same seam.
+  - `backgroundImageSettings.ts` + `.test.ts` — pure, vendor-import-free
+    (only type-only imports from the engine, erased at compile time) logic
+    for the background-image display setting: `selectBackgroundImageToPaint`
+    replicates the vendor's per-level-vs-home-level priority logic minus its
+    `isVisible()` checks (see "Settings decisions" #2 above), fully
+    unit-tested without needing a browser.
+  - `backgroundImageOverride.ts` — the actual vendor-touching side effect:
+    fully replaces `PlanComponent.prototype.paintBackgroundImage` (see
+    "Known gotchas" below for why a full replacement, not a patch, was
+    necessary). Deliberately kept separate from `backgroundImageSettings.ts`
+    so the untestable (needs a real browser) part stays as thin as possible.
   - `vendorGlobalCompat.ts` — runtime patches/shims for genuine bugs in the
     vendored engine (see "Known gotchas" below). Read this file's comments
     before touching anything that touches the engine's globals.
@@ -133,7 +188,20 @@ these shape everything under "What's built so far" below.
     Mounts both the 2D plan and 3D view up front via `mountViewer`, defaults
     to showing 2D (decision #12) with a button to toggle to 3D. **Toggling
     visibility also dispatches a synthetic `window` `"resize"` event** — see
-    "Known gotchas" below for why this is load-bearing, not decorative.
+    "Known gotchas" below for why this is load-bearing, not decorative. Also
+    owns the settings gear button, loads/saves settings via `settings.ts`,
+    and re-renders its status-bar text (`#updateStatusText`) whenever
+    settings change so the floor-area unit stays in sync.
+  - `settings.ts` — `AppSettings` (`unit`, `showBackgroundImage`,
+    `backgroundImageOpacity`), `DEFAULT_SETTINGS` (metric, hidden, 70%
+    opacity), `loadSettings`/`saveSettings` against `localStorage` (key
+    `webhome3d.settings.v1`), storage injectable for testing — same
+    DOM-free-seam pattern as `dimensions.ts`, fully unit-tested.
+  - `settingsDialog.ts` — `<settings-dialog>`, wraps a native `<dialog>`
+    (modal semantics, backdrop, Esc-to-close, top-layer rendering for free —
+    no framework/z-index fighting needed). Every control applies and
+    persists on change, no separate Apply/Cancel step (see "Settings
+    decisions" #3 above).
 - `fixtures/sample.sh3d` — the real multi-level `.sh3d` fixture (moved from
   the deleted `spike/public/`), used only by `scripts/spike-check.mjs` now
   (fed through the file picker via Playwright, not served over HTTP).
@@ -241,6 +309,20 @@ cited files. Short version, in case you hit any of these symptoms again
   `PlanComponent.moveView`/`convertPixelToLength` and
   `PlanController.zoom` were added to `vendor-types.d.ts` for this (none
   were previously part of our typed surface).
+- Background image opacity isn't configurable anywhere in the engine, and
+  visibility is baked into an immutable value loaded from the file →
+  `PlanComponent.paintBackgroundImage` (vendor/sweethome3dts/src/PlanComponent.js)
+  hardcodes `setTransparency(g2D, 0.7)` — there's no parameter or preference
+  for it — and `BackgroundImage.isVisible()` has no setter; the vendor's own
+  toggle action works around that by constructing a whole new
+  `BackgroundImage` with the flag flipped (see
+  `HomeController.doToggleBackgroundImageVisibility` in `SweetHome3D.ts`).
+  Neither approach gives us "hide by default, app-level toggle, configurable
+  opacity" without mutating the loaded `Home`. Solved by fully replacing
+  `paintBackgroundImage` (`backgroundImageOverride.ts`) rather than patching
+  it — there was no smaller patch available since the opacity value and the
+  visibility check are both inline in the one method body, not
+  parameters/fields we could override independently.
 
 ## How to run right now
 
@@ -249,7 +331,7 @@ nvm use 22.18.0
 npm install                     # root deps only — the submodule has its own
 cd vendor/sweethome3dts && npm install && cd ../..   # submodule's own deps
 npm run typecheck                # tsc --noEmit
-npm test                         # vitest run — 16/16 should pass
+npm test                         # vitest run — 33/33 should pass
 npm run dev                      # serves the real app at http://localhost:5183
 npx vite --host --port 5183      # if you need it reachable from a phone on the LAN
 node scripts/spike-check.mjs     # headless Playwright regression check

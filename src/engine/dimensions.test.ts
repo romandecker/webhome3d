@@ -8,6 +8,7 @@ import type {
 import {
   formatAreaM2,
   formatLengthCm,
+  formatTotalFloorArea,
   getFurnitureDimensions,
   getRoomDimensions,
   getTotalFloorAreaM2,
@@ -173,5 +174,26 @@ describe("getTotalFloorAreaM2", () => {
     const home = mockHome([]);
 
     expect(getTotalFloorAreaM2(home)).toBe(0);
+  });
+});
+
+describe("formatTotalFloorArea", () => {
+  it("formats in m² for the metric unit system", () => {
+    const home = mockHome([mockRoom({ getArea: () => 200_000 })]); // 20 m²
+
+    expect(formatTotalFloorArea(home, "metric")).toBe("20 m²");
+  });
+
+  it("formats in sq ft for the imperial unit system", () => {
+    // 1 m² = 200,000 cm²; 20 m² ≈ 215.3 sq ft
+    const home = mockHome([mockRoom({ getArea: () => 200_000 })]);
+
+    expect(formatTotalFloorArea(home, "imperial")).toBe("215.3 sq ft");
+  });
+
+  it("returns 0 sq ft for a home with no rooms in imperial", () => {
+    const home = mockHome([]);
+
+    expect(formatTotalFloorArea(home, "imperial")).toBe("0 sq ft");
   });
 });

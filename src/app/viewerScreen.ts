@@ -1,6 +1,11 @@
 import { loadHomeFromUrl } from "../engine/loadHome.ts";
-import { mountViewer } from "../engine/mountViewer.ts";
-import { getTotalFloorAreaM2 } from "../engine/dimensions.ts";
+import { mountViewer, applyUnit, type MountedViewer } from "../engine/mountViewer.ts";
+import { formatTotalFloorArea } from "../engine/dimensions.ts";
+import { setBackgroundImageDisplaySettings } from "../engine/backgroundImageOverride.ts";
+import { loadSettings, saveSettings, type AppSettings } from "./settings.ts";
+import type { SettingsDialog } from "./settingsDialog.ts";
+import "./settingsDialog.ts";
+import type { Home } from "sweethome3dts/SweetHome3D";
 
 type ViewMode = "2d" | "3d";
 
@@ -14,8 +19,13 @@ export class PlanViewerScreen extends HTMLElement {
   #planEl!: HTMLElement;
   #view3DEl!: HTMLElement;
   #toggleButton!: HTMLButtonElement;
+  #settingsDialog!: SettingsDialog;
   #mode: ViewMode = "2d";
   #objectUrl: string | null = null;
+  #settings: AppSettings = loadSettings();
+  #mounted: MountedViewer | null = null;
+  #home: Home | null = null;
+  #fileName = "";
 
   connectedCallback(): void {
     this.innerHTML = `
@@ -63,23 +73,31 @@ export class PlanViewerScreen extends HTMLElement {
         <div class="viewer__bar">
           <button type="button" class="viewer__back">← Files</button>
           <div class="viewer__status">loading…</div>
+          <button type="button" class="viewer__settings" title="Settings">⚙</button>
           <button type="button" class="viewer__toggle">3D</button>
         </div>
         <div id="home-plan" class="viewer__plan"></div>
         <canvas id="home-3d-view" class="viewer__3d is-hidden"></canvas>
       </div>
+      <settings-dialog></settings-dialog>
     `;
 
     this.#statusEl = this.#require(".viewer__status");
     this.#planEl = this.#require("#home-plan");
     this.#view3DEl = this.#require("#home-3d-view");
     this.#toggleButton = this.#require<HTMLButtonElement>(".viewer__toggle");
+    this.#settingsDialog = this.#require("settings-dialog");
 
     this.#require(".viewer__back").addEventListener("click", () => {
       history.back();
     });
     this.#toggleButton.addEventListener("click", () => {
       this.#setMode(this.#mode === "2d" ? "3d" : "2d");
+    });
+    this.#require(".viewer__settings").addEventListener("click", () => {
+      this.#settingsDialog.open(this.#settings, (next) => {
+        this.#applySettings(next);
+      });
     });
   }
 
@@ -88,6 +106,7 @@ export class PlanViewerScreen extends HTMLElement {
   }
 
   loadFile(file: File): void {
+    this.#fileName = file.name;
     const url = URL.createObjectURL(file);
     this.#objectUrl = url;
 
@@ -95,13 +114,15 @@ export class PlanViewerScreen extends HTMLElement {
       this.#statusEl.textContent = `Loading… ${Math.round(progress.percentage * 100)}%`;
     })
       .then((home) => {
-        mountViewer(home, "home-plan", "home-3d-view");
-        const levelCount = home.getLevels().length || 1;
-        const totalAreaM2 = getTotalFloorAreaM2(home);
-        this.#statusEl.textContent =
-          `Loaded "${home.getName() ?? file.name}" — levels: ${levelCount}, ` +
-          `rooms: ${home.getRooms().length}, walls: ${home.getWalls().length}, ` +
-          `furniture: ${home.getFurniture().length}, floor area: ${totalAreaM2.toFixed(1)} m²`;
+        this.#home = home;
+        this.#mounted = mountViewer(home, "home-plan", "home-3d-view", {
+          unit: this.#settings.unit,
+          backgroundImage: {
+            visible: this.#settings.showBackgroundImage,
+            opacity: this.#settings.backgroundImageOpacity,
+          },
+        });
+        this.#updateStatusText();
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
@@ -113,6 +134,31 @@ export class PlanViewerScreen extends HTMLElement {
     // same blob URL, well after the initial home parse resolves. Revoking
     // eagerly breaks those later fetches. See disconnectedCallback for the
     // actual cleanup point.
+  }
+
+  #applySettings(next: AppSettings): void {
+    this.#settings = next;
+    saveSettings(next);
+    if (this.#mounted) {
+      applyUnit(this.#mounted.preferences, next.unit);
+      setBackgroundImageDisplaySettings({
+        visible: next.showBackgroundImage,
+        opacity: next.backgroundImageOpacity,
+      });
+      this.#mounted.planView.repaint();
+    }
+    this.#updateStatusText();
+  }
+
+  #updateStatusText(): void {
+    const home = this.#home;
+    if (!home) return;
+    const levelCount = home.getLevels().length || 1;
+    const totalArea = formatTotalFloorArea(home, this.#settings.unit);
+    this.#statusEl.textContent =
+      `Loaded "${home.getName() ?? this.#fileName}" — levels: ${levelCount}, ` +
+      `rooms: ${home.getRooms().length}, walls: ${home.getWalls().length}, ` +
+      `furniture: ${home.getFurniture().length}, floor area: ${totalArea}`;
   }
 
   #setMode(mode: ViewMode): void {

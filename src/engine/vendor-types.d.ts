@@ -11,10 +11,20 @@ declare module "sweethome3dts/SweetHome3D" {
     getHTMLElement(): HTMLElement;
   }
 
+  export class BackgroundImage {
+    isVisible(): boolean;
+    getXOrigin(): number;
+    getYOrigin(): number;
+    getScale(): number;
+    getImage(): unknown;
+  }
+
   export class Level {
     getName(): string;
     isViewable(): boolean;
     getElevation(): number;
+    getElevationIndex(): number;
+    getBackgroundImage(): BackgroundImage | null;
   }
 
   export class Wall {
@@ -49,6 +59,7 @@ declare module "sweethome3dts/SweetHome3D" {
     getRooms(): Room[];
     getFurniture(): HomePieceOfFurniture[];
     getName(): string | null;
+    getBackgroundImage(): BackgroundImage | null;
   }
 
   export class HomeController3D {
@@ -124,9 +135,26 @@ declare module "sweethome3dts/URLContent" {
   }
 }
 
+declare module "sweethome3dts/LengthUnit" {
+  // Opaque: we only ever pass these constants back into
+  // UserPreferences.setUnit(), never inspect their internals.
+  export interface LengthUnitValue {
+    readonly __lengthUnitBrand: "LengthUnitValue";
+  }
+
+  export const LengthUnit: {
+    CENTIMETER: LengthUnitValue;
+    INCH: LengthUnitValue;
+  };
+}
+
 declare module "sweethome3dts/UserPreferences" {
+  import type { LengthUnitValue } from "sweethome3dts/LengthUnit";
+
   export class UserPreferences {
     getRecentHomes(): string[];
+    getLengthUnit(): LengthUnitValue;
+    setUnit(unit: LengthUnitValue): void;
   }
 
   export class DefaultUserPreferences extends UserPreferences {
@@ -137,6 +165,7 @@ declare module "sweethome3dts/UserPreferences" {
 declare module "sweethome3dts/PlanComponent" {
   import type {
     Home,
+    Level,
     PlanController,
   } from "sweethome3dts/SweetHome3D";
   import type { UserPreferences } from "sweethome3dts/UserPreferences";
@@ -152,8 +181,24 @@ declare module "sweethome3dts/PlanComponent" {
     setScale(scale: number): void;
     getScale(): number;
     revalidate(): void;
+    repaint(): void;
     moveView(dx: number, dy: number): void;
     convertPixelToLength(pixel: number): number;
+
+    // Internal members below are not part of the engine's public API — they
+    // exist here only because backgroundImageOverride.ts fully replaces
+    // paintBackgroundImage() (see that file's top comment for why) and needs
+    // to call back into the same private-ish helpers the original
+    // implementation used.
+    readonly home: Home;
+    backgroundImageCache: unknown;
+    readBackgroundImage(imageContent: unknown): unknown;
+    setTransparency(g2D: unknown, alpha: number): unknown;
+    paintBackgroundImage(
+      g2D: unknown,
+      level: Level | null,
+      paintMode: unknown,
+    ): boolean;
   }
 }
 
