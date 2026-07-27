@@ -14,21 +14,21 @@ import {
 const SEARCH_DEBOUNCE_MS = 300;
 
 /**
- * Local-file input (interim first source, per HANDOFF.md entry point
- * decision #1) plus Google Drive as an additive second source (decision
- * #5/#6/#7): a "Recent" list of previously opened Drive files, and an
- * "Open from Google Drive" button backed by a hand-rolled search panel that
- * calls the Drive REST API directly (see driveBrowser.ts) — not the Google
- * Picker (neither the `@googleworkspace/drive-picker-element` web component
- * nor a hand-rolled classic-API version rendered anything but a blank
- * dialog; see HANDOFF.md "Google Drive integration decisions"). Recent-files
- * support is Drive-only — a local `File` handle can't be silently re-opened
- * without a fresh user gesture anyway.
+ * Local-file input (interim first source, see docs/adr/0006) plus Google
+ * Drive as an additive second source (see docs/adr/0009): a "Recent" list of
+ * previously opened Drive files, and an "Open from Google Drive" button
+ * backed by a hand-rolled search panel that calls the Drive REST API
+ * directly (see driveBrowser.ts) — not the Google Picker (neither the
+ * `@googleworkspace/drive-picker-element` web component nor a hand-rolled
+ * classic-API version rendered anything but a blank dialog; see
+ * docs/adr/0009 for the full history). Recent-files support is Drive-only —
+ * a local `File` handle can't be silently re-opened without a fresh user
+ * gesture anyway.
  *
  * The home view (Recent + the two entry-point buttons) and the Drive search
  * panel are mutually exclusive — opening one hides the other — rather than
  * stacking both on screen at once, per the "collapse to one source at a
- * time" cleanup in HANDOFF.md "Google Drive integration decisions".
+ * time" cleanup in docs/adr/0009.
  */
 export class FilePickerScreen extends HTMLElement {
   #homeEl!: HTMLElement;

@@ -24,7 +24,7 @@ jobs:
 
       # vendor/sweethome3dts is a git submodule with its own node_modules
       # (pnpm-lock.yaml, no package-lock.json) — not covered by the root
-      # `npm ci` above. See HANDOFF.md "How to run right now".
+      # `npm ci` above. See README.md "Running it".
       - name: Install vendored engine dependencies
         run: npm install
         working-directory: vendor/sweethome3dts

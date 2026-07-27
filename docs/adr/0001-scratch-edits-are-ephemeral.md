@@ -4,10 +4,11 @@ Editing a plan in this app (dragging items, and the object-inspector dialog)
 mutates the in-memory `Home` only. There is deliberately no save path — plans
 are authored on desktop SweetHome3D and this app must not be able to corrupt
 them — so every edit is a **scratch edit**, discarded on reload or on
-back-navigation to the picker. The motivating use case (HANDOFF.md "Agreed
-product decisions" #4: nudge furniture aside to get a clean measurement) is
-inherently throwaway work, so ephemerality is the correct semantics here, not
-a compromise pending a save feature.
+back-navigation to the picker. The motivating use case (needing to nudge
+furniture aside just to get a clean measurement — see
+[ADR-0003](./0003-v1-is-a-full-interactive-viewer.md)) is inherently
+throwaway work, so ephemerality is the correct semantics here, not a
+compromise pending a save feature.
 
 Consequences:
 

@@ -4,8 +4,8 @@ export interface DriveSearchResult {
 }
 
 /**
- * Flat search rather than folder navigation (per HANDOFF.md "Google Drive
- * integration decisions") — no pagination beyond this cap, since a personal
+ * Flat search rather than folder navigation (see docs/adr/0009) — no
+ * pagination beyond this cap, since a personal
  * Drive's number of `.sh3d` files is expected to be small.
  */
 const RESULT_LIMIT = 25;

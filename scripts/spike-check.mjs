@@ -1,6 +1,6 @@
 // Playwright regression check for the vendored SweetHome3DTS engine —
 // drives the real app (not a throwaway spike page) so it exercises
-// production code paths. Kept around per HANDOFF.md so a future
+// production code paths. Kept around (see docs/adr/0006) so a future
 // vendor/sweethome3dts submodule upgrade can be re-validated without
 // re-discovering the same rendering/touch bugs from scratch.
 import { chromium, devices } from "playwright";

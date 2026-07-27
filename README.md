@@ -38,15 +38,16 @@ the repo root:
   hand-rolled classic-API form) with a "Recent" list (up to 10 entries,
   `localStorage`-backed) for reopening previously opened Drive files without
   searching again. Needs a one-time manual Google Cloud Console setup before
-  it works — see HANDOFF.md's "Google Drive integration decisions" for the
-  steps and the design rationale (why the Picker was dropped entirely; why
-  tokens are kept in memory only; why dead Recent entries are dropped
-  silently).
+  it works — see "Setting up Google Drive integration" below for the steps,
+  and [ADR-0009](./docs/adr/0009-google-drive-oauth-and-search.md) for the
+  design rationale (why the Picker was dropped entirely; why tokens are kept
+  in `sessionStorage`; why dead Recent entries are dropped silently).
 - `.github/workflows/deploy.yml` — CI/CD: on every push to `main`, runs
   typecheck + tests, builds, then deploys to Cloudflare Pages
   (`webhome3d.pages.dev`) via `wrangler pages deploy`. No server-side
-  component exists or is planned — see HANDOFF.md's "Deployment decisions"
-  for why, and for the one-time manual Cloudflare/GitHub setup this
+  component exists or is planned — see
+  [ADR-0008](./docs/adr/0008-cloudflare-pages-via-github-actions.md) for why,
+  and "Deploying" below for the one-time manual Cloudflare/GitHub setup this
   pipeline needs before it can actually deploy.
 - `src/engine/` — the typed wrapper boundary around the vendored engine.
 - `fixtures/sample.sh3d` — the real multi-level fixture used by
@@ -59,10 +60,74 @@ the repo root:
 
 ```sh
 nvm use 22.18.0
-npm install
-npm run dev            # serves the app at http://localhost:5173 (Vite's default)
-node scripts/spike-check.mjs   # headless Playwright regression check w/ iPhone 13 profile
+npm install                     # root deps only — the submodule has its own
+cd vendor/sweethome3dts && npm install && cd ../..   # submodule's own deps
+npm run typecheck                # tsc --noEmit
+npm test                         # vitest run
+npm run dev                      # serves the app at http://localhost:5173 (Vite's default)
+npx vite --host --port 5183      # if you need it reachable from a phone on the LAN
+node scripts/spike-check.mjs     # headless Playwright regression check w/ iPhone 13 profile
 ```
+
+`http://localhost:5173` (plain `npm run dev`) is the actual default port —
+`5183` is only what the explicit `--port 5183` LAN-testing command above asks
+for. Both are registered as OAuth origins (see "Setting up Google Drive
+integration" below) since both get used in practice.
+
+### Deploying
+
+CI/CD (`.github/workflows/deploy.yml`) auto-deploys every push to `main` to
+Cloudflare Pages — see
+[ADR-0008](./docs/adr/0008-cloudflare-pages-via-github-actions.md) for why
+this shape. It won't succeed until this one-time setup is done, in the user's
+own Cloudflare/GitHub accounts (nothing here can be done by an agent without
+those credentials):
+
+- Cloudflare: create a scoped API token (My Profile → API Tokens → template
+  "Edit Cloudflare Workers", or a custom token with `Account > Cloudflare
+  Pages > Edit`) — not the Global API Key.
+- Cloudflare: the Pages project must exist *before* the first CI run —
+  `wrangler pages deploy` cannot auto-create a project non-interactively.
+  Run once, locally: `wrangler login` then
+  `wrangler pages project create webhome3d --production-branch=main`.
+- GitHub: add repo secrets `CLOUDFLARE_API_TOKEN` and
+  `CLOUDFLARE_ACCOUNT_ID` (Settings → Secrets and variables → Actions).
+  Account ID is visible in the Cloudflare dashboard sidebar, or via
+  `wrangler whoami`.
+
+Once deployed, `https://webhome3d.pages.dev` becomes the domain to register as
+an authorized JavaScript origin for the Drive OAuth client below — decide/
+finalize the domain before building on top of it, since changing it later
+means revisiting the OAuth config.
+
+### Setting up Google Drive integration
+
+See [ADR-0009](./docs/adr/0009-google-drive-oauth-and-search.md) for why this
+is shaped the way it is. Manual one-time setup, in the user's own Google
+account (nothing here can be done by an agent without it):
+
+- Google Cloud Console: create a project (or reuse one), enable the "Google
+  Drive API" under "APIs & Services" > "Library". (The "Google Picker API"
+  enabled during the abandoned Picker attempts is no longer needed and can be
+  disabled.)
+- "APIs & Services" > "OAuth consent screen": Testing mode (single-user app,
+  no verification needed). Add the full `.../auth/drive` scope under "Data
+  access" — unlike `drive.file`, this is a sensitive/restricted scope and
+  **must be explicitly added to the consent screen's scope list**, or Google
+  rejects the token request at runtime. Testing mode doesn't require Google's
+  security assessment regardless of scope sensitivity (that's only for
+  Production verification with many users), but expect a prominent "Google
+  hasn't verified this app" warning on the consent screen — click "Advanced"
+  > "Go to \[project name\] (unsafe)" to proceed.
+- "APIs & Services" > "Credentials": create an OAuth 2.0 Client ID (type "Web
+  application") with authorized JavaScript origins for every dev port in use
+  (`http://localhost:5173` and `http://localhost:5183` — see "Running it"
+  above) and `https://webhome3d.pages.dev` (prod). One client ID covers all
+  of them.
+- No API key or app ID needed — those were Picker-only requirements, no
+  longer applicable.
+- Fill in `GOOGLE_DRIVE_CLIENT_ID` in `src/app/googleDriveConfig.ts` with that
+  value.
 
 ## Touch-viability spike findings
 
@@ -165,7 +230,70 @@ now considered confirmed — the spike has served its purpose, `spike/` has
 been retired, and the project has moved on to building the full app (see
 "Current status" above).
 
+## Known gotchas found after the spike
+
+Building the real app (past what the spike above exercised) surfaced four
+more genuine engine quirks, in the order they had to be found and fixed:
+
+7. Toggling the 2D/3D view left the just-shown canvas blank (0×0) →
+   `PlanComponent`/`HomeComponent3D` only recompute their canvas size in
+   response to a real `window` `"resize"` event (their own
+   `windowResizeListener` calls `revalidate()`, which reads
+   `clientWidth`/`clientHeight`). A CSS `display:none` → visible toggle alone
+   doesn't fire that event, so a container hidden at construction time (or
+   hidden then re-shown) gets stuck at whatever size it had while hidden.
+   Fixed in `src/app/viewerScreen.ts`'s `#setMode` by dispatching a synthetic
+   `window.dispatchEvent(new Event("resize"))` on every toggle. Discovered
+   because the original spike showed both views permanently side-by-side and
+   never exercised hide/show — this only surfaces once you have a real
+   toggle.
+8. Re-loading a texture/furniture-model resource failed with
+   `net::ERR_FILE_NOT_FOUND` on the same `blob:` URL used for the initial
+   load → the engine treats embedded resources as zip-internal URLs resolved
+   lazily *against the original home URL*, well after the initial parse
+   resolves — it isn't a one-shot fetch-then-done. Revoking the `blob:` URL
+   (via `URL.revokeObjectURL`) right after `loadHomeFromUrl`'s promise
+   resolves breaks those later lookups. `src/app/viewerScreen.ts` only
+   revokes the object URL in `disconnectedCallback` (i.e. when the viewer
+   screen itself is torn down), not after the initial load.
+9. Trackpad two-finger pan on the 2D plan only moved the view vertically, and
+   trackpad pinch-to-zoom didn't zoom at all → `PlanComponent`'s own wheel
+   handler (bound directly on the inner `<canvas>`) collapses `deltaX` and
+   `deltaY` into a single scalar applied to one axis (vertical unless Shift
+   swaps it to horizontal) — built for a physical mouse wheel, not a
+   trackpad's simultaneous two-axis deltas. Its Mac zoom shortcut also checks
+   `metaKey`, but real trackpad pinch is reported by the browser as a wheel
+   event with a synthesized `ctrlKey: true` (true on every platform,
+   regardless of any physical key state) — so it never matched. Fixed in
+   `src/engine/mountViewer.ts`'s `attachTrackpadGestures`: a capture-phase
+   `wheel` listener on the plan's container intercepts and
+   `stopPropagation()`s before the event ever reaches the engine's own
+   canvas-level listener, then applies `PlanComponent.moveView(dx, dy)` with
+   both real axes (same two-axis call touch drag already uses) for a plain
+   wheel/pan, or `PlanController.zoom(factor)` when `ctrlKey` is set. The
+   zoom factor divides the raw `deltaY` by 4 before exponentiating — matches
+   `PlanComponent.js`'s own `mouseWheelMoved` calibration; using the raw
+   delta directly makes a single pinch tick zoom by orders of magnitude.
+   `PlanComponent.moveView`/`convertPixelToLength` and `PlanController.zoom`
+   were added to `vendor-types.d.ts` for this.
+10. Background image opacity isn't configurable anywhere in the engine, and
+    visibility is baked into an immutable value loaded from the file →
+    `PlanComponent.paintBackgroundImage`
+    (`vendor/sweethome3dts/src/PlanComponent.js`) hardcodes
+    `setTransparency(g2D, 0.7)` — there's no parameter or preference for it —
+    and `BackgroundImage.isVisible()` has no setter; the vendor's own toggle
+    action works around that by constructing a whole new `BackgroundImage`
+    with the flag flipped (`HomeController.doToggleBackgroundImageVisibility`
+    in `SweetHome3D.ts`). Neither approach gives "hide by default, app-level
+    toggle, configurable opacity" without mutating the loaded `Home` (see
+    [ADR-0007](./docs/adr/0007-settings-are-app-level-and-live-applied.md)).
+    Solved by fully replacing `paintBackgroundImage`
+    (`backgroundImageOverride.ts`) rather than patching it — there was no
+    smaller patch available since the opacity value and the visibility check
+    are both inline in the one method body, not parameters/fields that could
+    be overridden independently.
+
 ### Still to build (not part of the spike)
 
-PWA/offline caching, level-switcher UI, and editing UI. See HANDOFF.md for
-the current priority order.
+PWA/offline caching, level-switcher UI, and editing UI — tracked as GitHub
+issues.

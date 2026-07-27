@@ -1,7 +1,7 @@
 /**
  * A fetch straight from the browser to Google's own API, not to any server
  * of ours — doesn't change the "no server-side component" decision in
- * HANDOFF.md's "Deployment decisions".
+ * docs/adr/0008-cloudflare-pages-via-github-actions.md.
  */
 export class DriveFileNotFoundError extends Error {
   constructor(fileId: string) {
