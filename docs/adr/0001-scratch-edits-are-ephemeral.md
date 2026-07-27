@@ -17,7 +17,9 @@ Consequences:
   **not** by `Home.isModified()`, which never becomes true in our shell (it's
   only set by `HomeController$8`, registered from `addListeners()`, reachable
   only via `HomeController.getView()`, which calls the `createHomeView` our
-  `WebHome3DViewFactory` doesn't implement).
+  `WebHome3DViewFactory` doesn't implement — until
+  [ADR-0010](./0010-undo-redo-via-a-stubbed-homeview.md) lands, at which point
+  this stops being true and is worth re-checking).
 - Exits are **not** guarded. No `beforeunload` prompt, no back-navigation
   interception: `beforeunload` is unreliable on Android Chrome, intercepting
   the back gesture in a one-history-entry app risks trapping the user on the
@@ -38,4 +40,6 @@ Consequences:
   in the `HomeController` constructor, so both edit paths are already covered
   by one stack. Note that `HomeController.undo()` itself cannot be called —
   it goes through `getView()` — so drive the `UndoManager` directly or stub a
-  minimal `HomeView`.
+  minimal `HomeView`. **Resolved by
+  [ADR-0010](./0010-undo-redo-via-a-stubbed-homeview.md):** stub a minimal
+  `HomeView` and call the real `undo()`/`redo()`.
