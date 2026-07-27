@@ -10,7 +10,7 @@ import type { Home } from "sweethome3dts/SweetHome3D";
 type ViewMode = "2d" | "3d";
 
 /**
- * Default view is 2D top-down, toggled to 3D — per HANDOFF.md decision #12.
+ * Default view is 2D top-down, toggled to 3D — see docs/adr/0003.
  * Both containers are mounted immediately (mountViewer wires up both views
  * regardless of which is visible); only one is shown at a time via CSS.
  */

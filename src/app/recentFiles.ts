@@ -6,7 +6,7 @@ export interface RecentFile {
 
 const STORAGE_KEY = "webhome3d.recentFiles.v1";
 
-/** Per HANDOFF.md "Google Drive integration decisions". */
+/** See docs/adr/0009-google-drive-oauth-and-search.md. */
 const MAX_RECENT_FILES = 10;
 
 type ReadableStorage = Pick<Storage, "getItem">;

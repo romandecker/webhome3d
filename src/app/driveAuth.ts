@@ -4,9 +4,9 @@ import { GOOGLE_DRIVE_CLIENT_ID } from "./googleDriveConfig.ts";
  * Full Drive access, not `drive.file` — the custom browser (driveBrowser.ts)
  * needs to search/list files the app didn't create, which `drive.file`'s
  * files.list scoping (server-enforced, not just a client restriction) does
- * not allow without a Picker grant. See HANDOFF.md "Google Drive integration
- * decisions" for the full history (Picker, both the npm web component and a
- * hand-rolled classic-API version, kept rendering a blank dialog).
+ * not allow without a Picker grant. See docs/adr/0009 for the full history
+ * (Picker, both the npm web component and a hand-rolled classic-API version,
+ * kept rendering a blank dialog).
  */
 const SCOPE = "https://www.googleapis.com/auth/drive";
 
@@ -21,7 +21,7 @@ const EXPIRY_SAFETY_MARGIN_MS = 60_000;
  * `sessionStorage`, not `localStorage`: survives a page refresh (so a
  * refresh mid-session doesn't force a new OAuth popup) but still clears on
  * tab close, capping how long a full-Drive-access bearer token can sit in
- * web storage. See HANDOFF.md "Google Drive integration decisions".
+ * web storage. See docs/adr/0009-google-drive-oauth-and-search.md.
  */
 const TOKEN_STORAGE_KEY = "webhome3d.driveToken.v1";
 
@@ -57,8 +57,7 @@ export function rememberAccessToken(
  *
  * Must be called synchronously from a user gesture (e.g. a click handler) —
  * the implicit-flow token client has no refresh token and cannot silently
- * refresh in the background. See HANDOFF.md "Google Drive integration
- * decisions".
+ * refresh in the background. See docs/adr/0009-google-drive-oauth-and-search.md.
  */
 export async function getAccessToken(): Promise<string> {
   const cached = getCachedAccessToken();
