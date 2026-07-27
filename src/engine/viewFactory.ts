@@ -1,12 +1,19 @@
 import { PlanComponent } from "sweethome3dts/PlanComponent";
 import { HomeComponent3D } from "sweethome3dts/HomeComponent3D";
 import type {
+  DialogView,
   Home,
   HomeController3D,
   PlanController,
   ViewFactory,
 } from "sweethome3dts/SweetHome3D";
 import type { UserPreferences } from "sweethome3dts/UserPreferences";
+
+// Shared by the five no-op views below (see ADR-0002): these selectable
+// types have no inspector, so displaying them does nothing.
+const NO_OP_DIALOG_VIEW: DialogView = {
+  displayView(): void {},
+};
 
 /**
  * Minimal ViewFactory that mounts the plan and 3D views into fixed container
@@ -58,5 +65,25 @@ export class WebHome3DViewFactory implements ViewFactory {
       null,
       controller,
     );
+  }
+
+  createPolylineView(): DialogView {
+    return NO_OP_DIALOG_VIEW;
+  }
+
+  createDimensionLineView(): DialogView {
+    return NO_OP_DIALOG_VIEW;
+  }
+
+  createLabelView(): DialogView {
+    return NO_OP_DIALOG_VIEW;
+  }
+
+  createCompassView(): DialogView {
+    return NO_OP_DIALOG_VIEW;
+  }
+
+  createObserverCameraView(): DialogView {
+    return NO_OP_DIALOG_VIEW;
   }
 }
