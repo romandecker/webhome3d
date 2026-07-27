@@ -1,0 +1,40 @@
+# Plan edits are ephemeral scratch edits, with no save path
+
+Editing a plan in this app (dragging items, and the object-inspector dialog)
+mutates the in-memory `Home` only. There is deliberately no save path — plans
+are authored on desktop SweetHome3D and this app must not be able to corrupt
+them — so every edit is a **scratch edit**, discarded on reload or on
+back-navigation to the picker. The motivating use case (HANDOFF.md "Agreed
+product decisions" #4: nudge furniture aside to get a clean measurement) is
+inherently throwaway work, so ephemerality is the correct semantics here, not
+a compromise pending a save feature.
+
+Consequences:
+
+- The viewer shows a passive "modified" indicator once any edit lands. It must
+  be driven by our own listener on `HomeController.getUndoableEditSupport()` —
+  **not** by `Home.isModified()`, which never becomes true in our shell (it's
+  only set by `HomeController$8`, registered from `addListeners()`, reachable
+  only via `HomeController.getView()`, which calls the `createHomeView` our
+  `WebHome3DViewFactory` doesn't implement).
+- Exits are **not** guarded. No `beforeunload` prompt, no back-navigation
+  interception: `beforeunload` is unreliable on Android Chrome, intercepting
+  the back gesture in a one-history-entry app risks trapping the user on the
+  viewer screen, and warning about scratch edits would imply they were worth
+  keeping and that a save button exists somewhere.
+- **No interaction anywhere in the app writes back to Google Drive or to the
+  local file.** The object inspector confirms with **Apply**, never "Save", and
+  that Apply mutates the in-memory `Home` only. There is no upload path in
+  `driveDownload.ts`/`driveBrowser.ts` and none is planned as part of editing;
+  adding one is a separate decision that would supersede this ADR.
+- **"Revert to file" is an interim escape hatch, to be replaced by proper
+  undo/redo.** Undo/redo is wanted but out of scope for the first cut, which
+  would otherwise leave a mistyped dimension permanent for the session. Revert
+  re-loads from the viewer's retained `#objectUrl` and re-mounts, losing
+  pan/zoom and selected level. Once undo/redo lands, prefer it: the engine
+  already records every edit (drag states *and* the vendor's
+  `WallController`/`HomeFurnitureController`) into a live `UndoManager` created
+  in the `HomeController` constructor, so both edit paths are already covered
+  by one stack. Note that `HomeController.undo()` itself cannot be called —
+  it goes through `getView()` — so drive the `UndoManager` directly or stub a
+  minimal `HomeView`.
