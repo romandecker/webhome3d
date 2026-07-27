@@ -176,6 +176,11 @@ export class PlanViewerScreen extends HTMLElement {
     window.dispatchEvent(new Event("resize"));
   }
 
+  /** Test seam: exposes the mounted engine objects without a window global. */
+  getMountedViewer(): MountedViewer | null {
+    return this.#mounted;
+  }
+
   #require<T extends Element>(selector: string): T {
     const el = this.querySelector<T>(selector);
     if (!el) throw new Error(`PlanViewerScreen: missing ${selector}`);

@@ -60,6 +60,13 @@ const result = {
   consoleErrorsAfterLoad: [...consoleErrors],
 };
 
+// The plan container (#home-plan) is a plain <div>: PlanComponent creates its
+// own inner <canvas id="home-plan.canvas"> and appends it as a sibling of the
+// scroll pane (see PlanComponent.js's constructor). Touch listeners are bound
+// to that inner canvas, not the container, so events must target it directly
+// — dispatching on #home-plan itself doesn't bubble down to its descendant.
+const planCanvasSelector = '[id="home-plan.canvas"]';
+
 if (statusText?.includes("Loaded")) {
   // --- Touch test 1: drag/orbit on the 3D canvas ---
   // 3D view is hidden by default (2D-first, per decision #12) — toggle to it.
@@ -83,27 +90,100 @@ if (statusText?.includes("Loaded")) {
   await page.click("plan-viewer-screen .viewer__toggle");
   await page.waitForSelector("#home-plan:not(.is-hidden)");
 
-  const planBox = await (await page.$("#home-plan")).boundingBox();
+  const planBox = await (await page.$(planCanvasSelector)).boundingBox();
   const tapX = planBox.x + planBox.width / 2;
   const tapY = planBox.y + planBox.height / 2;
 
   await page.screenshot({ path: `${OUT_DIR}/spike-04-before-plan-tap.png` });
-  await dispatchTouchTap(page, "#home-plan", tapX, tapY);
+  await dispatchTouchTap(page, planCanvasSelector, tapX, tapY);
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${OUT_DIR}/spike-05-after-plan-tap.png` });
 
   // --- Touch test 3: single-finger pan drag on the 2D plan ---
-  await dispatchTouchDrag(page, "#home-plan", tapX, tapY, tapX + 80, tapY + 60);
+  await dispatchTouchDrag(page, planCanvasSelector, tapX, tapY, tapX + 80, tapY + 60);
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${OUT_DIR}/spike-06-after-plan-pan.png` });
 
   result.consoleErrorsAfterTouch = [...consoleErrors];
+
+  // --- Touch test 4: double-tap a selected dimension line (issue #10) ---
+  // modifySelectedItem() used to throw for dimension lines/labels/polylines/
+  // compass/observer cameras because WebHome3DViewFactory had no create*View
+  // for them (see docs/adr/0002). A single tap (clickCount === 1) re-selects
+  // whatever SelectionState.pressMouse hit-tests at the tap point before the
+  // second tap's clickCount === 2 reaches modifySelectedItem() — so the tap
+  // must land on the dimension line's own drawn position or the gesture ends
+  // up modifying whatever else is under the tap instead. Dimension lines are
+  // drawn offset perpendicular to their raw start/end points by getOffset()
+  // (see DimensionLineController), so the raw midpoint usually misses; this
+  // picks the first dimension line in the fixture whose offset-drawn
+  // position actually hit-tests back to itself.
+  const dimensionLineTapPoint = await page.evaluate(() => {
+    const screen = document.querySelector("plan-viewer-screen");
+    const mounted = screen.getMountedViewer();
+    const planController = mounted.controller.getPlanController();
+
+    for (const dimensionLine of mounted.home.getDimensionLines()) {
+      const xStart = dimensionLine.getXStart();
+      const yStart = dimensionLine.getYStart();
+      const xEnd = dimensionLine.getXEnd();
+      const yEnd = dimensionLine.getYEnd();
+      const length = Math.hypot(xEnd - xStart, yEnd - yStart);
+      if (length === 0) continue;
+      const dx = (xEnd - xStart) / length;
+      const dy = (yEnd - yStart) / length;
+      const offset = dimensionLine.getOffset();
+      const midX = (xStart + xEnd) / 2;
+      const midY = (yStart + yEnd) / 2;
+      for (const [ox, oy] of [[-dy, dx], [dy, -dx]]) {
+        const x = midX + ox * offset;
+        const y = midY + oy * offset;
+        if (planController.getSelectableItemAt(x, y) === dimensionLine) {
+          mounted.home.setSelectedItems([dimensionLine]);
+          return { modelX: x, modelY: y };
+        }
+      }
+    }
+    return null;
+  });
+
+  if (dimensionLineTapPoint) {
+    // Selecting an off-screen item scrolls it into view asynchronously —
+    // model-to-screen coordinate conversion must happen after that settles,
+    // not right after setSelectedItems, or the tap lands at a stale position.
+    await page.waitForTimeout(300);
+    const screenPoint = await page.evaluate(({ modelX, modelY }) => {
+      const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+      return {
+        x: mounted.planView.convertXModelToScreen(modelX),
+        y: mounted.planView.convertYModelToScreen(modelY),
+      };
+    }, dimensionLineTapPoint);
+
+    const errorsBeforeDoubleTap = consoleErrors.length;
+    await dispatchTouchTap(page, planCanvasSelector, screenPoint.x, screenPoint.y);
+    await dispatchTouchTap(page, planCanvasSelector, screenPoint.x, screenPoint.y);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${OUT_DIR}/spike-07-after-dimension-line-double-tap.png` });
+    result.consoleErrorsAfterDimensionLineDoubleTap = consoleErrors.slice(errorsBeforeDoubleTap);
+  } else {
+    result.consoleErrorsAfterDimensionLineDoubleTap =
+      "SKIPPED: no dimension line in the fixture hit-tests to itself at its drawn position";
+  }
 }
 
 writeFileSync(`${OUT_DIR}/spike-result.json`, JSON.stringify(result, null, 2));
 console.log(JSON.stringify(result, null, 2));
 
 await browser.close();
+
+// The rest of this file's checks are diagnostic (read the JSON/screenshots
+// by hand) — this one specifically has to assert, per issue #10's acceptance
+// criteria, so a regression fails the script rather than just being logged.
+if (Array.isArray(result.consoleErrorsAfterDimensionLineDoubleTap) && result.consoleErrorsAfterDimensionLineDoubleTap.length > 0) {
+  console.error("FAILED: double-tapping the dimension line logged console errors:", result.consoleErrorsAfterDimensionLineDoubleTap);
+  process.exitCode = 1;
+}
 
 /** Dispatches a synthetic single-finger tap (touchstart+touchend, no movement). */
 async function dispatchTouchTap(page, selector, x, y) {

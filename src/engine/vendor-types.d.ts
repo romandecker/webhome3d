@@ -71,6 +71,10 @@ declare module "sweethome3dts/SweetHome3D" {
     zoom(factor: number): void;
   }
 
+  export interface DialogView {
+    displayView(parentView: unknown): void;
+  }
+
   export interface ViewFactory {
     createPlanView(
       home: Home,
@@ -82,6 +86,25 @@ declare module "sweethome3dts/SweetHome3D" {
       preferences: unknown,
       controller: HomeController3D,
     ): EngineView;
+    // Selectable types the object inspector doesn't cover (see ADR-0002):
+    // modifySelectedItem() dispatches to these unconditionally, so leaving
+    // them unimplemented throws on double-tapping any of these five types.
+    createPolylineView(preferences: unknown, controller: unknown): DialogView;
+    createDimensionLineView(
+      modification: boolean,
+      preferences: unknown,
+      controller: unknown,
+    ): DialogView;
+    createLabelView(
+      modification: boolean,
+      preferences: unknown,
+      controller: unknown,
+    ): DialogView;
+    createCompassView(preferences: unknown, controller: unknown): DialogView;
+    createObserverCameraView(
+      preferences: unknown,
+      controller: unknown,
+    ): DialogView;
   }
 
   export class HomeController {
