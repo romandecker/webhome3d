@@ -64,6 +64,9 @@ export class PlanViewerScreen extends HTMLElement {
           width: 100%;
           height: calc(100% - 32px);
         }
+        .viewer__plan {
+          background-color: #fff;
+        }
         .viewer__plan.is-hidden,
         .viewer__3d.is-hidden {
           display: none;
