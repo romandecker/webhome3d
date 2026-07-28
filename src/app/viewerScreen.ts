@@ -5,7 +5,9 @@ import { setBackgroundImageDisplaySettings } from "../engine/backgroundImageOver
 import { loadSettings, saveSettings, type AppSettings } from "./settings.ts";
 import type { SettingsDialog } from "./settingsDialog.ts";
 import "./settingsDialog.ts";
-import type { Home } from "sweethome3dts/SweetHome3D";
+import { SELECTION_STRIP_HEIGHT_PX, type SelectionStrip } from "./selectionStrip.ts";
+import "./selectionStrip.ts";
+import type { Home, Selectable } from "sweethome3dts/SweetHome3D";
 
 type ViewMode = "2d" | "3d";
 
@@ -20,12 +22,14 @@ export class PlanViewerScreen extends HTMLElement {
   #view3DEl!: HTMLElement;
   #toggleButton!: HTMLButtonElement;
   #settingsDialog!: SettingsDialog;
+  #selectionStrip!: SelectionStrip;
   #mode: ViewMode = "2d";
   #objectUrl: string | null = null;
   #settings: AppSettings = loadSettings();
   #mounted: MountedViewer | null = null;
   #home: Home | null = null;
   #fileName = "";
+  #selectedItems: readonly Selectable[] = [];
 
   connectedCallback(): void {
     this.innerHTML = `
@@ -67,6 +71,10 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer__plan {
           background-color: #fff;
         }
+        .viewer__plan.has-selection-strip,
+        .viewer__3d.has-selection-strip {
+          height: calc(100% - 32px - ${SELECTION_STRIP_HEIGHT_PX}px);
+        }
         .viewer__plan.is-hidden,
         .viewer__3d.is-hidden {
           display: none;
@@ -81,6 +89,7 @@ export class PlanViewerScreen extends HTMLElement {
         </div>
         <div id="home-plan" class="viewer__plan"></div>
         <canvas id="home-3d-view" class="viewer__3d is-hidden"></canvas>
+        <selection-strip></selection-strip>
       </div>
       <settings-dialog></settings-dialog>
     `;
@@ -90,6 +99,7 @@ export class PlanViewerScreen extends HTMLElement {
     this.#view3DEl = this.#require("#home-3d-view");
     this.#toggleButton = this.#require<HTMLButtonElement>(".viewer__toggle");
     this.#settingsDialog = this.#require("settings-dialog");
+    this.#selectionStrip = this.#require("selection-strip");
 
     this.#require(".viewer__back").addEventListener("click", () => {
       history.back();
@@ -125,6 +135,11 @@ export class PlanViewerScreen extends HTMLElement {
             opacity: this.#settings.backgroundImageOpacity,
           },
         });
+        home.addSelectionListener({
+          selectionChanged: (event) =>
+            this.#updateSelectionStrip(event.getSelectedItems()),
+        });
+        this.#updateSelectionStrip(home.getSelectedItems());
         this.#updateStatusText();
       })
       .catch((error: unknown) => {
@@ -151,6 +166,20 @@ export class PlanViewerScreen extends HTMLElement {
       this.#mounted.planView.repaint();
     }
     this.#updateStatusText();
+    this.#updateSelectionStrip(this.#selectedItems);
+  }
+
+  #updateSelectionStrip(items: readonly Selectable[]): void {
+    this.#selectedItems = items;
+    const visibilityChanged = this.#selectionStrip.update(items, this.#settings.unit);
+    this.#planEl.classList.toggle("has-selection-strip", items.length > 0);
+    this.#view3DEl.classList.toggle("has-selection-strip", items.length > 0);
+    if (visibilityChanged) {
+      // Same reasoning as #setMode: a CSS height change alone doesn't
+      // trigger PlanComponent's canvas resize, only a window "resize" event
+      // does.
+      window.dispatchEvent(new Event("resize"));
+    }
   }
 
   #updateStatusText(): void {

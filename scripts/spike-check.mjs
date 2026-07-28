@@ -106,6 +106,117 @@ if (statusText?.includes("Loaded")) {
 
   result.consoleErrorsAfterTouch = [...consoleErrors];
 
+  // --- Selection strip: name + headline measurement for a known wall, room
+  // and piece of furniture (issue #11) ---
+  // Selection is driven programmatically via the model's own selection
+  // setter, per the parent spec's testing decisions — not through a tap,
+  // which is exercised separately by the touch tests above and below.
+  const round1 = (value) => Math.round(value * 10) / 10;
+  const stripLabelSelector = "selection-strip .selection-strip__label";
+  const stripMeasurementSelector = "selection-strip .selection-strip__measurement";
+  const stripChevronSelector = "selection-strip .selection-strip__chevron";
+
+  async function readSelectionStrip() {
+    return {
+      label: await page.textContent(stripLabelSelector),
+      measurement: await page.textContent(stripMeasurementSelector),
+      chevronHidden: await page.$eval(stripChevronSelector, (el) =>
+        el.classList.contains("is-hidden"),
+      ),
+    };
+  }
+
+  function assertStrip(name, actual, expected) {
+    const mismatch =
+      actual.label !== expected.label ||
+      actual.measurement !== expected.measurement ||
+      actual.chevronHidden !== expected.chevronHidden;
+    result.selectionStrip ??= {};
+    result.selectionStrip[name] = { actual, expected };
+    if (mismatch) {
+      console.error(`FAILED: selection strip text for ${name} didn't match`, {
+        actual,
+        expected,
+      });
+      process.exitCode = 1;
+    }
+  }
+
+  // Empty selection: strip hidden entirely.
+  await page.evaluate(() => {
+    document.querySelector("plan-viewer-screen").getMountedViewer().home.setSelectedItems([]);
+  });
+  await page.waitForTimeout(100);
+  assertStrip(
+    "empty",
+    await readSelectionStrip(),
+    { label: "", measurement: "", chevronHidden: true },
+  );
+
+  // A known wall: length x thickness, tappable.
+  const wallDims = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    const wall = mounted.home.getWalls()[0];
+    mounted.home.setSelectedItems([wall]);
+    return { lengthCm: wall.getLength(), thicknessCm: wall.getThickness() };
+  });
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: `${OUT_DIR}/spike-09-selection-strip-wall.png` });
+  assertStrip("wall", await readSelectionStrip(), {
+    label: "Wall",
+    measurement: `${round1(wallDims.lengthCm)} cm × ${round1(wallDims.thicknessCm)} cm`,
+    chevronHidden: false,
+  });
+
+  // A known room: name-or-type + area, tappable.
+  const roomDims = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    const room = mounted.home.getRooms()[0];
+    mounted.home.setSelectedItems([room]);
+    return { name: room.getName(), areaCm2: room.getArea() };
+  });
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: `${OUT_DIR}/spike-10-selection-strip-room.png` });
+  assertStrip("room", await readSelectionStrip(), {
+    label: roomDims.name ?? "Room",
+    measurement: `${round1(roomDims.areaCm2 / 10_000)} m²`,
+    chevronHidden: false,
+  });
+
+  // A known piece of furniture: name-or-type + width x depth x height, tappable.
+  const furnitureDims = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    const piece = mounted.home.getFurniture()[0];
+    mounted.home.setSelectedItems([piece]);
+    return {
+      name: piece.getName(),
+      widthCm: piece.getWidth(),
+      depthCm: piece.getDepth(),
+      heightCm: piece.getHeight(),
+    };
+  });
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: `${OUT_DIR}/spike-11-selection-strip-furniture.png` });
+  assertStrip("furniture", await readSelectionStrip(), {
+    label: furnitureDims.name || "Furniture",
+    measurement:
+      `${round1(furnitureDims.widthCm)} cm × ${round1(furnitureDims.depthCm)} cm` +
+      ` × ${round1(furnitureDims.heightCm)} cm`,
+    chevronHidden: false,
+  });
+
+  // Multiple items: a non-tappable count, no measurement.
+  await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    mounted.home.setSelectedItems(mounted.home.getWalls().slice(0, 2));
+  });
+  await page.waitForTimeout(100);
+  assertStrip("multiple", await readSelectionStrip(), {
+    label: "2 items selected",
+    measurement: "",
+    chevronHidden: true,
+  });
+
   // --- Touch test 4: double-tap a selected dimension line (issue #10) ---
   // modifySelectedItem() used to throw for dimension lines/labels/polylines/
   // compass/observer cameras because WebHome3DViewFactory had no create*View
@@ -152,6 +263,15 @@ if (statusText?.includes("Loaded")) {
     // model-to-screen coordinate conversion must happen after that settles,
     // not right after setSelectedItems, or the tap lands at a stale position.
     await page.waitForTimeout(300);
+
+    // While it's selected: the strip shows one of #10's five neutralised
+    // types by type name only, never tappable (issue #11).
+    assertStrip("dimensionLine", await readSelectionStrip(), {
+      label: "Dimension line",
+      measurement: "",
+      chevronHidden: true,
+    });
+
     const screenPoint = await page.evaluate(({ modelX, modelY }) => {
       const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
       return {
