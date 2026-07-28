@@ -170,6 +170,53 @@ if (statusText?.includes("Loaded")) {
     result.consoleErrorsAfterDimensionLineDoubleTap =
       "SKIPPED: no dimension line in the fixture hit-tests to itself at its drawn position";
   }
+
+  // --- Touch test 5: double-tap a selected furniture item (issue #19) ---
+  // Unlike the five types neutralised in #10, furniture's double-tap path
+  // (modifySelectedItem() -> modifySelectedFurniture() -> new
+  // HomeFurnitureController(...).displayView(...)) used to throw inside the
+  // vendor controller's own constructor, before our view factory was ever
+  // consulted: the constructor eagerly calls getTextureController(), which
+  // needs preferences.getLocalizedString("HomeFurnitureController.textureTitle")
+  // — and that lookup threw because the app never shipped the engine's
+  // localization resource bundles as static assets (see #19, fixed by
+  // public/lib/resources/localization*.json). Furniture is centered at its
+  // own (x, y), so unlike the dimension line case above no offset hunting is
+  // needed to find a tap point that hit-tests back to it.
+  //
+  // Construction now succeeds, but the very same line goes on to call
+  // .displayView(), which needs WebHome3DViewFactory.createHomeFurnitureView
+  // — a real inspector view that doesn't exist yet (that's #12's job, itself
+  // blocked on #11). So this check only asserts the #19 resource-bundle
+  // error is gone; it deliberately tolerates (and logs) the
+  // createHomeFurnitureView gap until #12 lands.
+  const furniturePoint = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    const furniture = mounted.home.getFurniture()[0];
+    if (!furniture) return null;
+    mounted.home.setSelectedItems([furniture]);
+    return { modelX: furniture.getX(), modelY: furniture.getY() };
+  });
+
+  if (furniturePoint) {
+    await page.waitForTimeout(300);
+    const screenPoint = await page.evaluate(({ modelX, modelY }) => {
+      const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+      return {
+        x: mounted.planView.convertXModelToScreen(modelX),
+        y: mounted.planView.convertYModelToScreen(modelY),
+      };
+    }, furniturePoint);
+
+    const errorsBeforeFurnitureDoubleTap = consoleErrors.length;
+    await dispatchTouchTap(page, planCanvasSelector, screenPoint.x, screenPoint.y);
+    await dispatchTouchTap(page, planCanvasSelector, screenPoint.x, screenPoint.y);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${OUT_DIR}/spike-08-after-furniture-double-tap.png` });
+    result.consoleErrorsAfterFurnitureDoubleTap = consoleErrors.slice(errorsBeforeFurnitureDoubleTap);
+  } else {
+    result.consoleErrorsAfterFurnitureDoubleTap = "SKIPPED: fixture has no furniture";
+  }
 }
 
 writeFileSync(`${OUT_DIR}/spike-result.json`, JSON.stringify(result, null, 2));
@@ -183,6 +230,32 @@ await browser.close();
 if (Array.isArray(result.consoleErrorsAfterDimensionLineDoubleTap) && result.consoleErrorsAfterDimensionLineDoubleTap.length > 0) {
   console.error("FAILED: double-tapping the dimension line logged console errors:", result.consoleErrorsAfterDimensionLineDoubleTap);
   process.exitCode = 1;
+}
+
+if (Array.isArray(result.consoleErrorsAfterFurnitureDoubleTap)) {
+  // vendor/sweethome3dts/src/core.js's IllegalArgumentException doesn't
+  // extend Error, so Playwright's pageerror handler can't surface its
+  // .message ("Can't find resource bundle for HomeFurnitureController.
+  // textureTitle") the way it does for real Error subclasses — thrown
+  // uncaught, it shows up here as just the bare constructor name. That bare
+  // name is still a reliable, distinctive signal for this exact regression.
+  const resourceBundleErrors = result.consoleErrorsAfterFurnitureDoubleTap.filter((message) =>
+    message.includes("IllegalArgumentException"),
+  );
+  if (resourceBundleErrors.length > 0) {
+    console.error(
+      "FAILED: double-tapping furniture still can't find its resource bundle:",
+      resourceBundleErrors,
+    );
+    process.exitCode = 1;
+  }
+  const otherErrors = result.consoleErrorsAfterFurnitureDoubleTap.filter(
+    (message) => !message.includes("IllegalArgumentException"),
+  );
+  if (otherErrors.length > 0) {
+    // Expected until #12 ships createHomeFurnitureView — see the comment above.
+    console.log("(expected until #12 lands) other errors after furniture double-tap:", otherErrors);
+  }
 }
 
 /** Dispatches a synthetic single-finger tap (touchstart+touchend, no movement). */
