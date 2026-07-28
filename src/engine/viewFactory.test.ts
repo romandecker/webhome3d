@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import type { HomeFurnitureController } from "sweethome3dts/SweetHome3D";
+import type { UserPreferences } from "sweethome3dts/UserPreferences";
+import type { LengthUnitValue } from "sweethome3dts/LengthUnit";
 
 // PlanComponent/HomeComponent3D transitively import vendor modules (e.g.
 // Label3D.js) that touch `document` at module-load time, which the "node"
@@ -10,7 +13,7 @@ vi.mock("sweethome3dts/HomeComponent3D", () => ({ HomeComponent3D: class {} }));
 const { WebHome3DViewFactory } = await import("./viewFactory.js");
 
 describe("WebHome3DViewFactory no-op dialog views", () => {
-  const factory = new WebHome3DViewFactory("home-plan", "home-3d-view");
+  const factory = new WebHome3DViewFactory("home-plan", "home-3d-view", vi.fn());
 
   it.each([
     ["createPolylineView", () => factory.createPolylineView()],
@@ -21,5 +24,39 @@ describe("WebHome3DViewFactory no-op dialog views", () => {
   ] as const)("%s returns a view whose displayView() is a no-op", (_name, createView) => {
     const view = createView();
     expect(() => view.displayView(null)).not.toThrow();
+  });
+});
+
+describe("WebHome3DViewFactory createHomeFurnitureView", () => {
+  it("doesn't call the open callback until the view is displayed", () => {
+    const openFurnitureInspector = vi.fn();
+    const factory = new WebHome3DViewFactory(
+      "home-plan",
+      "home-3d-view",
+      openFurnitureInspector,
+    );
+    const controller = {} as HomeFurnitureController;
+    const preferences = { getLengthUnit: () => ({}) as LengthUnitValue } as UserPreferences;
+
+    factory.createHomeFurnitureView(preferences, controller);
+
+    expect(openFurnitureInspector).not.toHaveBeenCalled();
+  });
+
+  it("calls the open callback with the controller and active length unit on displayView()", () => {
+    const openFurnitureInspector = vi.fn();
+    const factory = new WebHome3DViewFactory(
+      "home-plan",
+      "home-3d-view",
+      openFurnitureInspector,
+    );
+    const controller = {} as HomeFurnitureController;
+    const lengthUnit = {} as LengthUnitValue;
+    const preferences = { getLengthUnit: () => lengthUnit } as UserPreferences;
+
+    const view = factory.createHomeFurnitureView(preferences, controller);
+    view.displayView(null);
+
+    expect(openFurnitureInspector).toHaveBeenCalledWith(controller, lengthUnit);
   });
 });

@@ -41,11 +41,14 @@ export const SELECTION_STRIP_HEIGHT_PX = 48;
  * concrete class is this" the way there is for formatting, so this is
  * exercised by the Playwright regression check instead.
  */
+type InspectableKind = "wall" | "room" | "furniture";
+
 export class SelectionStrip extends HTMLElement {
   #strip!: HTMLElement;
   #labelEl!: HTMLElement;
   #measurementEl!: HTMLElement;
   #chevronEl!: HTMLElement;
+  #currentKind: InspectableKind | null = null;
 
   connectedCallback(): void {
     this.innerHTML = `
@@ -97,6 +100,15 @@ export class SelectionStrip extends HTMLElement {
     this.#labelEl = this.#require(".selection-strip__label");
     this.#measurementEl = this.#require(".selection-strip__measurement");
     this.#chevronEl = this.#require(".selection-strip__chevron");
+
+    // Furniture only, for now (see issue #12) — wall/room have no inspector
+    // yet (#13/#14), so a tap on those is left a no-op rather than routing
+    // through modifySelectedItem() and crashing the same way double-tap does
+    // today for those two types.
+    this.#strip.addEventListener("click", () => {
+      if (this.#currentKind !== "furniture") return;
+      this.dispatchEvent(new CustomEvent("inspect", { bubbles: true }));
+    });
   }
 
   /**
@@ -110,6 +122,7 @@ export class SelectionStrip extends HTMLElement {
     const isVisible = items.length > 0;
     this.#strip.classList.toggle("is-hidden", !isVisible);
 
+    this.#currentKind = null;
     if (items.length === 0) {
       this.#render("", "", false);
     } else if (items.length > 1) {
@@ -118,6 +131,7 @@ export class SelectionStrip extends HTMLElement {
       const item = items[0]!;
       const inspectable = classifyInspectable(item, unit);
       if (inspectable) {
+        this.#currentKind = inspectable.kind;
         this.#render(inspectable.label, inspectable.measurement, true);
       } else {
         this.#render(classifyNeutralizedTypeName(item), "", false);
@@ -143,17 +157,18 @@ export class SelectionStrip extends HTMLElement {
 function classifyInspectable(
   item: Selectable,
   unit: UnitSystem,
-): { label: string; measurement: string } | null {
+): { label: string; measurement: string; kind: InspectableKind } | null {
   if (item instanceof Wall) {
-    return { label: getWallLabel(), measurement: formatWallHeadline(item, unit) };
+    return { label: getWallLabel(), measurement: formatWallHeadline(item, unit), kind: "wall" };
   }
   if (item instanceof Room) {
-    return { label: getRoomLabel(item), measurement: formatRoomHeadline(item, unit) };
+    return { label: getRoomLabel(item), measurement: formatRoomHeadline(item, unit), kind: "room" };
   }
   if (item instanceof HomePieceOfFurniture) {
     return {
       label: getFurnitureLabel(item),
       measurement: formatFurnitureHeadline(item, unit),
+      kind: "furniture",
     };
   }
   return null;

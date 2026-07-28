@@ -25,6 +25,48 @@ export function formatLength(lengthCm: number, unit: UnitSystem): string {
   return unit === "imperial" ? formatLengthInches(lengthCm) : formatLengthCm(lengthCm);
 }
 
+/**
+ * A plain decimal in the active unit, with no unit suffix — the object
+ * inspector's editable fields carry their unit in the field label instead
+ * (see docs/adr/0002's parent spec), so the value itself must stay a bare
+ * number an `<input>` can round-trip.
+ */
+export function lengthToEditableValue(lengthCm: number, unit: UnitSystem): number {
+  return unit === "imperial" ? round1(lengthCm / CM_PER_INCH) : round1(lengthCm);
+}
+
+/**
+ * Inverse of lengthToEditableValue: parses a plain decimal typed in the
+ * active unit back to centimetres (the engine's own internal storage unit).
+ * Returns null for anything that isn't a finite number, so the inspector can
+ * reject it rather than writing back NaN.
+ */
+export function parseLength(text: string, unit: UnitSystem): number | null {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value)) return null;
+  return unit === "imperial" ? value * CM_PER_INCH : value;
+}
+
+/**
+ * Structural shape of the engine's own LengthUnitValue bounds accessors
+ * (see vendor-types.d.ts) — kept separate from UnitSystem because the
+ * engine's real minimum/maximum (e.g. imperial's finer minimum granularity)
+ * are an engine invariant we don't want to hand-duplicate, unlike the fixed
+ * cm/inch conversion math above.
+ */
+export interface EngineLengthUnit {
+  getMinimumLength(): number;
+  getMaximumLength(): number;
+  getMaximumElevation(): number;
+}
+
+/** Whether a length in centimetres falls within the given bounds (also in centimetres). */
+export function isLengthWithinBounds(lengthCm: number, minCm: number, maxCm: number): boolean {
+  return lengthCm >= minCm && lengthCm <= maxCm;
+}
+
 export function formatAreaM2(areaCm2: number): string {
   return `${round1(cm2ToM2(areaCm2))} m²`;
 }
