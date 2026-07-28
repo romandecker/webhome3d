@@ -55,6 +55,13 @@ the repo root:
   served over HTTP).
 - `public/lib/stroke.min.js` — required unconditionally by the engine itself
   (see comment in `index.html`), not spike-specific.
+- `public/lib/resources/localization*.json` — the engine's own
+  `*Controller.*` string bundles, copied as-is from
+  `vendor/sweethome3dts/public/lib/resources/`. `DefaultUserPreferences`
+  fetches these lazily and synchronously at runtime, by fixed relative URL
+  (`ZIPTools.getScriptFolder()` resolves to `/lib/`) rather than an import —
+  omitting them throws the moment any vendor controller (e.g.
+  `HomeFurnitureController`) is constructed. See issue #19.
 
 ### Running it
 
