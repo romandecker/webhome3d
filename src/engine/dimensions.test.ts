@@ -7,12 +7,20 @@ import type {
 } from "sweethome3dts/SweetHome3D";
 import {
   formatAreaM2,
+  formatArea,
+  formatFurnitureHeadline,
+  formatLength,
   formatLengthCm,
+  formatRoomHeadline,
   formatTotalFloorArea,
+  formatWallHeadline,
   getFurnitureDimensions,
+  getFurnitureLabel,
   getRoomDimensions,
+  getRoomLabel,
   getTotalFloorAreaM2,
   getWallDimensions,
+  getWallLabel,
   measureDistanceCm,
 } from "./dimensions.js";
 
@@ -195,5 +203,119 @@ describe("formatTotalFloorArea", () => {
     const home = mockHome([]);
 
     expect(formatTotalFloorArea(home, "imperial")).toBe("0 sq ft");
+  });
+});
+
+describe("formatLength", () => {
+  it("formats in centimetres for the metric unit system", () => {
+    expect(formatLength(415.3, "metric")).toBe("415.3 cm");
+  });
+
+  it("converts to inches for the imperial unit system", () => {
+    // 254 cm = 100 in exactly
+    expect(formatLength(254, "imperial")).toBe("100 in");
+  });
+
+  it("rounds imperial to 1 decimal place", () => {
+    // 300 cm / 2.54 = 118.1102... -> 118.1 in
+    expect(formatLength(300, "imperial")).toBe("118.1 in");
+  });
+});
+
+describe("formatArea", () => {
+  it("formats in m² for the metric unit system", () => {
+    expect(formatArea(200_000, "metric")).toBe("20 m²");
+  });
+
+  it("formats in sq ft for the imperial unit system", () => {
+    expect(formatArea(200_000, "imperial")).toBe("215.3 sq ft");
+  });
+});
+
+describe("getWallLabel", () => {
+  it("is always the type name, since walls have no name in the engine's model", () => {
+    expect(getWallLabel()).toBe("Wall");
+  });
+});
+
+describe("getRoomLabel", () => {
+  it("returns the room's name when it has one", () => {
+    const room = mockRoom({ getName: () => "Kitchen" });
+
+    expect(getRoomLabel(room)).toBe("Kitchen");
+  });
+
+  it("falls back to the type name for an unnamed room", () => {
+    const room = mockRoom({ getName: () => null });
+
+    expect(getRoomLabel(room)).toBe("Room");
+  });
+});
+
+describe("getFurnitureLabel", () => {
+  it("returns the piece's name when it has one", () => {
+    const piece = mockFurniture({ getName: () => "Sofa" });
+
+    expect(getFurnitureLabel(piece)).toBe("Sofa");
+  });
+
+  it("falls back to the type name for a piece with an empty name", () => {
+    const piece = mockFurniture({ getName: () => "" });
+
+    expect(getFurnitureLabel(piece)).toBe("Furniture");
+  });
+});
+
+describe("formatWallHeadline", () => {
+  it("shows length and thickness in the active unit", () => {
+    const wall = mockWall({ getLength: () => 300, getThickness: () => 10 });
+
+    expect(formatWallHeadline(wall, "metric")).toBe("300 cm × 10 cm");
+  });
+
+  it("follows the imperial unit setting", () => {
+    const wall = mockWall({ getLength: () => 254, getThickness: () => 25.4 });
+
+    expect(formatWallHeadline(wall, "imperial")).toBe("100 in × 10 in");
+  });
+});
+
+describe("formatRoomHeadline", () => {
+  it("shows the area in the active unit", () => {
+    const room = mockRoom({ getArea: () => 200_000 });
+
+    expect(formatRoomHeadline(room, "metric")).toBe("20 m²");
+  });
+
+  it("follows the imperial unit setting", () => {
+    const room = mockRoom({ getArea: () => 200_000 });
+
+    expect(formatRoomHeadline(room, "imperial")).toBe("215.3 sq ft");
+  });
+});
+
+describe("formatFurnitureHeadline", () => {
+  it("shows width, depth and height in the active unit", () => {
+    const piece = mockFurniture({
+      getWidth: () => 200,
+      getDepth: () => 90,
+      getHeight: () => 85,
+    });
+
+    expect(formatFurnitureHeadline(piece, "metric")).toBe(
+      "200 cm × 90 cm × 85 cm",
+    );
+  });
+
+  it("follows the imperial unit setting", () => {
+    const piece = mockFurniture({
+      getWidth: () => 254,
+      getDepth: () => 127,
+      getHeight: () => 25.4,
+    });
+
+    expect(formatFurnitureHeadline(piece, "imperial")).toBe(
+      "100 in × 50 in × 10 in",
+    );
   });
 });

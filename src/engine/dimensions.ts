@@ -8,6 +8,7 @@ import type {
 /** SweetHome3D stores every length in centimeters internally. */
 const CM_PER_METER = 100;
 const CM_PER_FOOT = 30.48;
+const CM_PER_INCH = CM_PER_FOOT / 12;
 
 export type UnitSystem = "metric" | "imperial";
 
@@ -15,8 +16,22 @@ export function formatLengthCm(lengthCm: number): string {
   return `${round1(lengthCm)} cm`;
 }
 
+function formatLengthInches(lengthCm: number): string {
+  return `${round1(lengthCm / CM_PER_INCH)} in`;
+}
+
+/** Length formatted in the given unit system — cm or inches. */
+export function formatLength(lengthCm: number, unit: UnitSystem): string {
+  return unit === "imperial" ? formatLengthInches(lengthCm) : formatLengthCm(lengthCm);
+}
+
 export function formatAreaM2(areaCm2: number): string {
   return `${round1(cm2ToM2(areaCm2))} m²`;
+}
+
+/** Area formatted in the given unit system — m² or sq ft. */
+export function formatArea(areaCm2: number, unit: UnitSystem): string {
+  return unit === "imperial" ? formatAreaSqFt(areaCm2) : formatAreaM2(areaCm2);
 }
 
 function round1(value: number): number {
@@ -43,6 +58,17 @@ export function getWallDimensions(wall: Wall): WallDimensions {
   };
 }
 
+/** Walls have no name in the engine's model — the selection strip always shows the type. */
+export function getWallLabel(): string {
+  return "Wall";
+}
+
+/** Headline measurement for the selection strip: length × thickness. */
+export function formatWallHeadline(wall: Wall, unit: UnitSystem): string {
+  const dims = getWallDimensions(wall);
+  return `${formatLength(dims.lengthCm, unit)} × ${formatLength(dims.thicknessCm, unit)}`;
+}
+
 export interface RoomDimensions {
   kind: "room";
   name: string | null;
@@ -55,6 +81,16 @@ export function getRoomDimensions(room: Room): RoomDimensions {
     name: room.getName(),
     areaCm2: room.getArea(),
   };
+}
+
+/** The room's name where it has one, its type otherwise (unnamed room). */
+export function getRoomLabel(room: Room): string {
+  return getRoomDimensions(room).name ?? "Room";
+}
+
+/** Headline measurement for the selection strip: area. */
+export function formatRoomHeadline(room: Room, unit: UnitSystem): string {
+  return formatArea(getRoomDimensions(room).areaCm2, unit);
 }
 
 export interface FurnitureDimensions {
@@ -75,6 +111,23 @@ export function getFurnitureDimensions(
     depthCm: piece.getDepth(),
     heightCm: piece.getHeight(),
   };
+}
+
+/** The piece's name where it has one, its type otherwise (empty name). */
+export function getFurnitureLabel(piece: HomePieceOfFurniture): string {
+  return getFurnitureDimensions(piece).name || "Furniture";
+}
+
+/** Headline measurement for the selection strip: width × depth × height. */
+export function formatFurnitureHeadline(
+  piece: HomePieceOfFurniture,
+  unit: UnitSystem,
+): string {
+  const dims = getFurnitureDimensions(piece);
+  return (
+    `${formatLength(dims.widthCm, unit)} × ${formatLength(dims.depthCm, unit)}` +
+    ` × ${formatLength(dims.heightCm, unit)}`
+  );
 }
 
 /** Euclidean distance between two arbitrary plan points, in cm (free-measure tool). */
@@ -104,7 +157,5 @@ export function formatTotalFloorArea(home: Home, unit: UnitSystem): string {
   const totalCm2 = home
     .getRooms()
     .reduce((sum, room) => sum + room.getArea(), 0);
-  return unit === "imperial"
-    ? formatAreaSqFt(totalCm2)
-    : formatAreaM2(totalCm2);
+  return formatArea(totalCm2, unit);
 }

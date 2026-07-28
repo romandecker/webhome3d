@@ -51,6 +51,28 @@ declare module "sweethome3dts/SweetHome3D" {
 
   export class HomeDoorOrWindow extends HomePieceOfFurniture {}
 
+  // The five selectable types the object inspector doesn't cover (ADR-0002).
+  // Declared here (rather than left as `unknown`) so the selection strip can
+  // narrow `Selectable` down to a friendly type name via `instanceof`.
+  export class Polyline {}
+  export class DimensionLine {}
+  export class Label {}
+  export class Compass {}
+  export class ObserverCamera {}
+
+  // Opaque: home selection is heterogeneous across every selectable type
+  // above — narrow it via `instanceof`, never by reading properties off it
+  // directly.
+  export type Selectable = object;
+
+  export interface SelectionEvent {
+    getSelectedItems(): Selectable[];
+  }
+
+  export interface SelectionListener {
+    selectionChanged(event: SelectionEvent): void;
+  }
+
   export class Home {
     getLevels(): Level[];
     getSelectedLevel(): Level;
@@ -60,6 +82,8 @@ declare module "sweethome3dts/SweetHome3D" {
     getFurniture(): HomePieceOfFurniture[];
     getName(): string | null;
     getBackgroundImage(): BackgroundImage | null;
+    getSelectedItems(): Selectable[];
+    addSelectionListener(listener: SelectionListener): void;
   }
 
   export class HomeController3D {
