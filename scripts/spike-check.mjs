@@ -106,6 +106,13 @@ if (statusText?.includes("Loaded")) {
 
   result.consoleErrorsAfterTouch = [...consoleErrors];
 
+  // The pan drag above starts right where the preceding tap landed; if that
+  // point happens to be on a piece of furniture, the engine's own
+  // click-tracking can read the tap-then-press pair as a double-click and
+  // open the furniture inspector on its own (see issue #12). Close it here
+  // so the assertions below always start from a known (closed) state.
+  await closeInspectorIfOpen(page);
+
   // --- Selection strip: name + headline measurement for a known wall, room
   // and piece of furniture (issue #11) ---
   // Selection is driven programmatically via the model's own selection
@@ -190,6 +197,13 @@ if (statusText?.includes("Loaded")) {
     mounted.home.setSelectedItems([piece]);
     return {
       name: piece.getName(),
+      xCm: piece.getX(),
+      yCm: piece.getY(),
+      elevationCm: piece.getElevation(),
+      // The model stores angle in radians; the inspector's field model
+      // converts to degrees the same way the desktop furniture table does
+      // (see FurnitureTablePanel.js's angle column).
+      angleDeg: (((piece.getAngle() * 180) / Math.PI) + 360) % 360,
       widthCm: piece.getWidth(),
       depthCm: piece.getDepth(),
       heightCm: piece.getHeight(),
@@ -204,6 +218,97 @@ if (statusText?.includes("Loaded")) {
       ` × ${round1(furnitureDims.heightCm)} cm`,
     chevronHidden: false,
   });
+
+  // --- Furniture inspector, opened via a strip tap (issue #12) ---
+  // The piece selected just above stays selected; a tap on the strip (not
+  // a double-tap — that gesture is exercised separately below) should open
+  // the full-screen inspector with its fields pre-filled from the
+  // controller, Cancel should leave the model untouched (ADR-0001), and
+  // Apply should write the edited field back and hide the inspector again
+  // (restoring the plan/3D containers it hid while open).
+  const inspectorFieldInputSelector = (key) =>
+    `furniture-inspector [data-key="${key}"] .inspector__field-input`;
+
+  await page.click("selection-strip .selection-strip");
+  await page.waitForSelector("furniture-inspector .inspector:not(.is-hidden)");
+  await page.screenshot({ path: `${OUT_DIR}/spike-12-inspector-open.png` });
+
+  const inspectorFields = {
+    name: await page.inputValue(inspectorFieldInputSelector("name")),
+    x: await page.inputValue(inspectorFieldInputSelector("x")),
+    y: await page.inputValue(inspectorFieldInputSelector("y")),
+    elevation: await page.inputValue(inspectorFieldInputSelector("elevation")),
+    angle: await page.inputValue(inspectorFieldInputSelector("angle")),
+    width: await page.inputValue(inspectorFieldInputSelector("width")),
+    depth: await page.inputValue(inspectorFieldInputSelector("depth")),
+    height: await page.inputValue(inspectorFieldInputSelector("height")),
+  };
+  const expectedInspectorFields = {
+    name: furnitureDims.name ?? "",
+    x: String(round1(furnitureDims.xCm)),
+    y: String(round1(furnitureDims.yCm)),
+    elevation: String(round1(furnitureDims.elevationCm)),
+    angle: String(round1(furnitureDims.angleDeg)),
+    width: String(round1(furnitureDims.widthCm)),
+    depth: String(round1(furnitureDims.depthCm)),
+    height: String(round1(furnitureDims.heightCm)),
+  };
+  result.inspectorFields = { actual: inspectorFields, expected: expectedInspectorFields };
+  if (JSON.stringify(inspectorFields) !== JSON.stringify(expectedInspectorFields)) {
+    console.error("FAILED: furniture inspector field values didn't match the selected piece", {
+      actual: inspectorFields,
+      expected: expectedInspectorFields,
+    });
+    process.exitCode = 1;
+  }
+
+  // Cancel: edit a field, close via Cancel, model must be untouched.
+  await page.fill(inspectorFieldInputSelector("width"), "999");
+  await page.click("furniture-inspector .inspector__cancel");
+  await page.waitForSelector("furniture-inspector .inspector.is-hidden", { state: "attached" });
+  await page.waitForSelector(".viewer:not(.inspector-open)");
+
+  const widthAfterCancel = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    return mounted.home.getFurniture()[0].getWidth();
+  });
+  result.inspectorCancelLeftModelUntouched = round1(widthAfterCancel) === round1(furnitureDims.widthCm);
+  if (!result.inspectorCancelLeftModelUntouched) {
+    console.error("FAILED: Cancel mutated the model's width", {
+      widthAfterCancel,
+      originalWidth: furnitureDims.widthCm,
+    });
+    process.exitCode = 1;
+  }
+
+  // Plan view must be visible and correctly sized again after Cancel closes
+  // the inspector (see viewerScreen.ts's #openFurnitureInspector).
+  const planCanvasBoxAfterCancel = await (await page.$(planCanvasSelector)).boundingBox();
+  if (!planCanvasBoxAfterCancel || planCanvasBoxAfterCancel.width === 0 || planCanvasBoxAfterCancel.height === 0) {
+    console.error("FAILED: plan view didn't resize back after Cancel closed the inspector", {
+      planCanvasBoxAfterCancel,
+    });
+    process.exitCode = 1;
+  }
+
+  // Apply: re-open, edit the same field, close via Apply, model must change.
+  await page.click("selection-strip .selection-strip");
+  await page.waitForSelector("furniture-inspector .inspector:not(.is-hidden)");
+  await page.fill(inspectorFieldInputSelector("width"), "42");
+  await page.click("furniture-inspector .inspector__apply");
+  await page.waitForSelector("furniture-inspector .inspector.is-hidden", { state: "attached" });
+  await page.waitForSelector(".viewer:not(.inspector-open)");
+  await page.screenshot({ path: `${OUT_DIR}/spike-13-after-inspector-apply.png` });
+
+  const widthAfterApply = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    return mounted.home.getFurniture()[0].getWidth();
+  });
+  result.inspectorApplyMutatedModel = widthAfterApply === 42;
+  if (!result.inspectorApplyMutatedModel) {
+    console.error("FAILED: Apply didn't write the edited width back to the model", { widthAfterApply });
+    process.exitCode = 1;
+  }
 
   // Multiple items: a non-tappable count, no measurement.
   await page.evaluate(() => {
@@ -291,7 +396,7 @@ if (statusText?.includes("Loaded")) {
       "SKIPPED: no dimension line in the fixture hit-tests to itself at its drawn position";
   }
 
-  // --- Touch test 5: double-tap a selected furniture item (issue #19) ---
+  // --- Touch test 5: double-tap a selected furniture item (issues #19, #12) ---
   // Unlike the five types neutralised in #10, furniture's double-tap path
   // (modifySelectedItem() -> modifySelectedFurniture() -> new
   // HomeFurnitureController(...).displayView(...)) used to throw inside the
@@ -304,12 +409,11 @@ if (statusText?.includes("Loaded")) {
   // own (x, y), so unlike the dimension line case above no offset hunting is
   // needed to find a tap point that hit-tests back to it.
   //
-  // Construction now succeeds, but the very same line goes on to call
-  // .displayView(), which needs WebHome3DViewFactory.createHomeFurnitureView
-  // — a real inspector view that doesn't exist yet (that's #12's job, itself
-  // blocked on #11). So this check only asserts the #19 resource-bundle
-  // error is gone; it deliberately tolerates (and logs) the
-  // createHomeFurnitureView gap until #12 lands.
+  // .displayView() then reaches WebHome3DViewFactory.createHomeFurnitureView,
+  // which opens the same full-screen inspector exercised via a strip tap
+  // above (#12) — this check is kept as a separate assertion specifically to
+  // cover the double-tap gesture path into that same inspector, not just the
+  // resource-bundle fix.
   const furniturePoint = await page.evaluate(() => {
     const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
     const furniture = mounted.home.getFurniture()[0];
@@ -373,9 +477,22 @@ if (Array.isArray(result.consoleErrorsAfterFurnitureDoubleTap)) {
     (message) => !message.includes("IllegalArgumentException"),
   );
   if (otherErrors.length > 0) {
-    // Expected until #12 ships createHomeFurnitureView — see the comment above.
-    console.log("(expected until #12 lands) other errors after furniture double-tap:", otherErrors);
+    console.error("FAILED: double-tapping furniture logged console errors:", otherErrors);
+    process.exitCode = 1;
   }
+}
+
+/** Closes the furniture inspector if it happens to already be open. */
+async function closeInspectorIfOpen(page) {
+  const isOpen = await page.evaluate(() => {
+    const inspector = document.querySelector("furniture-inspector .inspector");
+    return inspector != null && !inspector.classList.contains("is-hidden");
+  });
+  if (!isOpen) return;
+  await page.click("furniture-inspector .inspector__cancel");
+  // The closed inspector has display:none, so it never satisfies
+  // waitForSelector's default "visible" state — wait for the class instead.
+  await page.waitForSelector("furniture-inspector .inspector.is-hidden", { state: "attached" });
 }
 
 /** Dispatches a synthetic single-finger tap (touchstart+touchend, no movement). */

@@ -7,7 +7,10 @@ import type { SettingsDialog } from "./settingsDialog.ts";
 import "./settingsDialog.ts";
 import { SELECTION_STRIP_HEIGHT_PX, type SelectionStrip } from "./selectionStrip.ts";
 import "./selectionStrip.ts";
-import type { Home, Selectable } from "sweethome3dts/SweetHome3D";
+import type { FurnitureInspector } from "./furnitureInspector.ts";
+import "./furnitureInspector.ts";
+import type { Home, HomeFurnitureController, Selectable } from "sweethome3dts/SweetHome3D";
+import type { LengthUnitValue } from "sweethome3dts/LengthUnit";
 
 type ViewMode = "2d" | "3d";
 
@@ -17,12 +20,14 @@ type ViewMode = "2d" | "3d";
  * regardless of which is visible); only one is shown at a time via CSS.
  */
 export class PlanViewerScreen extends HTMLElement {
+  #viewerEl!: HTMLElement;
   #statusEl!: HTMLElement;
   #planEl!: HTMLElement;
   #view3DEl!: HTMLElement;
   #toggleButton!: HTMLButtonElement;
   #settingsDialog!: SettingsDialog;
   #selectionStrip!: SelectionStrip;
+  #furnitureInspector!: FurnitureInspector;
   #mode: ViewMode = "2d";
   #objectUrl: string | null = null;
   #settings: AppSettings = loadSettings();
@@ -79,6 +84,10 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer__3d.is-hidden {
           display: none;
         }
+        .viewer.inspector-open .viewer__plan,
+        .viewer.inspector-open .viewer__3d {
+          display: none;
+        }
       </style>
       <div class="viewer">
         <div class="viewer__bar">
@@ -92,14 +101,17 @@ export class PlanViewerScreen extends HTMLElement {
         <selection-strip></selection-strip>
       </div>
       <settings-dialog></settings-dialog>
+      <furniture-inspector></furniture-inspector>
     `;
 
+    this.#viewerEl = this.#require(".viewer");
     this.#statusEl = this.#require(".viewer__status");
     this.#planEl = this.#require("#home-plan");
     this.#view3DEl = this.#require("#home-3d-view");
     this.#toggleButton = this.#require<HTMLButtonElement>(".viewer__toggle");
     this.#settingsDialog = this.#require("settings-dialog");
     this.#selectionStrip = this.#require("selection-strip");
+    this.#furnitureInspector = this.#require("furniture-inspector");
 
     this.#require(".viewer__back").addEventListener("click", () => {
       history.back();
@@ -111,6 +123,9 @@ export class PlanViewerScreen extends HTMLElement {
       this.#settingsDialog.open(this.#settings, (next) => {
         this.#applySettings(next);
       });
+    });
+    this.#selectionStrip.addEventListener("inspect", () => {
+      this.#mounted?.controller.getPlanController().modifySelectedItem();
     });
   }
 
@@ -128,13 +143,19 @@ export class PlanViewerScreen extends HTMLElement {
     })
       .then((home) => {
         this.#home = home;
-        this.#mounted = mountViewer(home, "home-plan", "home-3d-view", {
-          unit: this.#settings.unit,
-          backgroundImage: {
-            visible: this.#settings.showBackgroundImage,
-            opacity: this.#settings.backgroundImageOpacity,
+        this.#mounted = mountViewer(
+          home,
+          "home-plan",
+          "home-3d-view",
+          {
+            unit: this.#settings.unit,
+            backgroundImage: {
+              visible: this.#settings.showBackgroundImage,
+              opacity: this.#settings.backgroundImageOpacity,
+            },
           },
-        });
+          (controller, lengthUnit) => this.#openFurnitureInspector(controller, lengthUnit),
+        );
         home.addSelectionListener({
           selectionChanged: (event) =>
             this.#updateSelectionStrip(event.getSelectedItems()),
@@ -167,6 +188,21 @@ export class PlanViewerScreen extends HTMLElement {
     }
     this.#updateStatusText();
     this.#updateSelectionStrip(this.#selectedItems);
+  }
+
+  /**
+   * The plan/3D containers are hidden (display:none via "inspector-open"),
+   * not merely overlaid — otherwise the software keyboard shrinks the
+   * visual viewport, fires a window resize, and PlanComponent recomputes its
+   * canvas behind the modal (see issue #6). The resize dispatch on close
+   * mirrors #setMode's own nudge, restoring both views at the right size.
+   */
+  #openFurnitureInspector(controller: HomeFurnitureController, lengthUnit: LengthUnitValue): void {
+    this.#viewerEl.classList.add("inspector-open");
+    this.#furnitureInspector.open(controller, this.#settings.unit, lengthUnit, () => {
+      this.#viewerEl.classList.remove("inspector-open");
+      window.dispatchEvent(new Event("resize"));
+    });
   }
 
   #updateSelectionStrip(items: readonly Selectable[]): void {

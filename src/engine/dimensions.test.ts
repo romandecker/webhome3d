@@ -21,7 +21,10 @@ import {
   getTotalFloorAreaM2,
   getWallDimensions,
   getWallLabel,
+  isLengthWithinBounds,
+  lengthToEditableValue,
   measureDistanceCm,
+  parseLength,
 } from "./dimensions.js";
 
 function mockWall(overrides: Partial<Wall> = {}): Wall {
@@ -291,6 +294,71 @@ describe("formatRoomHeadline", () => {
     const room = mockRoom({ getArea: () => 200_000 });
 
     expect(formatRoomHeadline(room, "imperial")).toBe("215.3 sq ft");
+  });
+});
+
+describe("lengthToEditableValue", () => {
+  it("returns a plain rounded number in centimetres for the metric unit system", () => {
+    expect(lengthToEditableValue(415.34, "metric")).toBe(415.3);
+  });
+
+  it("converts to inches for the imperial unit system", () => {
+    // 254 cm = 100 in exactly
+    expect(lengthToEditableValue(254, "imperial")).toBe(100);
+  });
+
+  it("rounds imperial to 1 decimal place", () => {
+    expect(lengthToEditableValue(300, "imperial")).toBe(118.1);
+  });
+});
+
+describe("parseLength", () => {
+  it("is the inverse of lengthToEditableValue for the metric unit system", () => {
+    expect(parseLength("415.3", "metric")).toBe(415.3);
+  });
+
+  it("is the inverse of lengthToEditableValue for the imperial unit system", () => {
+    // 100 in = 254 cm exactly
+    expect(parseLength("100", "imperial")).toBe(254);
+  });
+
+  it("returns null for unparseable text", () => {
+    expect(parseLength("abc", "metric")).toBeNull();
+  });
+
+  it("returns null for an empty string", () => {
+    expect(parseLength("", "metric")).toBeNull();
+  });
+
+  it("returns null for whitespace-only text", () => {
+    expect(parseLength("   ", "metric")).toBeNull();
+  });
+
+  it("accepts a leading negative sign (furniture X/Y can be negative)", () => {
+    expect(parseLength("-12.5", "metric")).toBe(-12.5);
+  });
+});
+
+describe("isLengthWithinBounds", () => {
+  it("accepts a length within the given minimum and maximum", () => {
+    expect(isLengthWithinBounds(500, 0.1, 1000)).toBe(true);
+  });
+
+  it("rejects a length below the minimum", () => {
+    expect(isLengthWithinBounds(5, 10, 100_000)).toBe(false);
+  });
+
+  it("rejects a length above the maximum", () => {
+    expect(isLengthWithinBounds(1000.1, 0.1, 1000)).toBe(false);
+  });
+
+  it("accepts a length exactly at the boundary", () => {
+    expect(isLengthWithinBounds(10, 10, 1000)).toBe(true);
+    expect(isLengthWithinBounds(1000, 10, 1000)).toBe(true);
+  });
+
+  it("accepts a negative value when the minimum is negative (furniture X/Y)", () => {
+    expect(isLengthWithinBounds(-500, -1000, 1000)).toBe(true);
   });
 });
 

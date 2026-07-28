@@ -4,16 +4,30 @@ import type {
   DialogView,
   Home,
   HomeController3D,
+  HomeFurnitureController,
   PlanController,
   ViewFactory,
 } from "sweethome3dts/SweetHome3D";
 import type { UserPreferences } from "sweethome3dts/UserPreferences";
+import type { LengthUnitValue } from "sweethome3dts/LengthUnit";
 
 // Shared by the five no-op views below (see ADR-0002): these selectable
 // types have no inspector, so displaying them does nothing.
 const NO_OP_DIALOG_VIEW: DialogView = {
   displayView(): void {},
 };
+
+/**
+ * Called every time the furniture inspector should open for the given
+ * controller — a fresh HomeFurnitureController is constructed by the
+ * vendor's PlanController.modifySelectedFurniture() on every double-tap/strip
+ * tap (see ADR-0002), so this fires once per open, already scoped to the
+ * current selection.
+ */
+export type OpenFurnitureInspector = (
+  controller: HomeFurnitureController,
+  lengthUnit: LengthUnitValue,
+) => void;
 
 /**
  * Minimal ViewFactory that mounts the plan and 3D views into fixed container
@@ -38,6 +52,7 @@ export class WebHome3DViewFactory implements ViewFactory {
   constructor(
     private readonly planContainerId: string,
     private readonly view3DContainerId: string,
+    private readonly openFurnitureInspector: OpenFurnitureInspector,
   ) {}
 
   createPlanView(
@@ -65,6 +80,17 @@ export class WebHome3DViewFactory implements ViewFactory {
       null,
       controller,
     );
+  }
+
+  createHomeFurnitureView(
+    preferences: UserPreferences,
+    controller: HomeFurnitureController,
+  ): DialogView {
+    return {
+      displayView: () => {
+        this.openFurnitureInspector(controller, preferences.getLengthUnit());
+      },
+    };
   }
 
   createPolylineView(): DialogView {

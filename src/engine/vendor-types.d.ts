@@ -93,10 +93,44 @@ declare module "sweethome3dts/SweetHome3D" {
   export class PlanController {
     getView(): EngineView;
     zoom(factor: number): void;
+    // Dispatches to modifySelectedFurniture()/modifySelectedWalls()/etc.
+    // based on the current single selection's concrete type (see ADR-0002);
+    // reused directly by the selection strip's tap handler so it shares the
+    // exact gesture double-tap already routes through.
+    modifySelectedItem(): void;
   }
 
   export interface DialogView {
     displayView(parentView: unknown): void;
+  }
+
+  // Furniture's own modify controller (ADR-0002): our view factory renders
+  // the form, but this stays in charge of reading properties off the
+  // selection and applying changes (coupled-field arithmetic, undo
+  // participation, isPropertyEditable's editability matrix). Only the
+  // surface our furniture inspector actually calls is declared here.
+  export class HomeFurnitureController {
+    getName(): string | null;
+    setName(name: string | null): void;
+    getX(): number | null;
+    setX(x: number | null): void;
+    getY(): number | null;
+    setY(y: number | null): void;
+    getElevation(): number | null;
+    setElevation(elevation: number | null): void;
+    getAngleInDegrees(): number | null;
+    setAngleInDegrees(angleInDegrees: number | null): void;
+    getWidth(): number | null;
+    setWidth(width: number | null): void;
+    getDepth(): number | null;
+    setDepth(depth: number | null): void;
+    getHeight(): number | null;
+    setHeight(height: number | null): void;
+    isProportional(): boolean;
+    setProportional(proportional: boolean): void;
+    isResizable(): boolean;
+    isPropertyEditable(property: string): boolean;
+    modifyFurniture(): void;
   }
 
   export interface ViewFactory {
@@ -110,6 +144,10 @@ declare module "sweethome3dts/SweetHome3D" {
       preferences: unknown,
       controller: HomeController3D,
     ): EngineView;
+    createHomeFurnitureView(
+      preferences: unknown,
+      controller: HomeFurnitureController,
+    ): DialogView;
     // Selectable types the object inspector doesn't cover (see ADR-0002):
     // modifySelectedItem() dispatches to these unconditionally, so leaving
     // them unimplemented throws on double-tapping any of these five types.
@@ -183,10 +221,20 @@ declare module "sweethome3dts/URLContent" {
 }
 
 declare module "sweethome3dts/LengthUnit" {
-  // Opaque: we only ever pass these constants back into
-  // UserPreferences.setUnit(), never inspect their internals.
+  // Mostly opaque: we pass these constants back into
+  // UserPreferences.setUnit() without inspecting them, except for the three
+  // bounds accessors the furniture inspector needs to reject an edited
+  // length outside this unit's own range (all return centimetres — the
+  // engine's own internal storage unit — not a value in this LengthUnit's
+  // display unit; see LengthUnit.js's CENTIMETER/INCH implementations).
+  // getMaximumElevation() is a tenth of getMaximumLength(), not the same
+  // bound — the vendor's own furniture dialog uses it specifically for the
+  // elevation field, not the general min/max pair.
   export interface LengthUnitValue {
     readonly __lengthUnitBrand: "LengthUnitValue";
+    getMinimumLength(): number;
+    getMaximumLength(): number;
+    getMaximumElevation(): number;
   }
 
   export const LengthUnit: {
