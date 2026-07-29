@@ -31,10 +31,20 @@ elevation above the floor. Doors and windows are furniture too.
 _Avoid_: Object, item, piece
 
 **Scratch edit**:
-A modification to the in-memory plan that is deliberately never saved —
-discarded on reload or on leaving the viewer. See
-[ADR-0001](./docs/adr/0001-scratch-edits-are-ephemeral.md).
+A modification to the in-memory plan that stays local until an explicit Save
+— discarded on reload or on leaving the viewer if never saved. A plan opened
+from a local file has no Save at all, so for it every edit is scratch,
+permanently. See [ADR-0001](./docs/adr/0001-scratch-edits-are-ephemeral.md),
+[ADR-0011](./docs/adr/0011-drive-write-back-uses-existing-scope-and-homerecorder.md),
+[ADR-0012](./docs/adr/0012-explicit-save-with-conflict-guard-and-new-baseline.md).
 _Avoid_: Unsaved change, draft, pending edit
+
+**Drive provenance**:
+The `{ id, name, modifiedTime }` of the Google Drive file a plan was opened
+from, carried from the picker into the viewer for the life of the session.
+`null` for a plan opened via the local file picker. See
+[ADR-0011](./docs/adr/0011-drive-write-back-uses-existing-scope-and-homerecorder.md).
+_Avoid_: Drive metadata, file info
 
 **Measurement**:
 A transient, point-to-point distance overlay on the 2D plan: the user places

@@ -7,6 +7,7 @@ import "@flyskypie/j4ts-swingundo";
 
 import "./pickerScreen.ts";
 import "./viewerScreen.ts";
+import type { DriveProvenance, FileSelectedDetail } from "./driveProvenance.ts";
 
 interface AppHistoryState {
   screen: "picker" | "viewer";
@@ -20,16 +21,16 @@ function showPicker(): void {
   appEl.replaceChildren(document.createElement("file-picker-screen"));
 }
 
-function showViewer(file: File): void {
+function showViewer(file: File, driveProvenance: DriveProvenance | null): void {
   const viewer = document.createElement("plan-viewer-screen");
   appEl.replaceChildren(viewer);
-  viewer.loadFile(file);
+  viewer.loadFile(file, driveProvenance);
 }
 
 appEl.addEventListener("file-selected", (event) => {
-  const file = (event as CustomEvent<File>).detail;
+  const { file, driveProvenance } = (event as CustomEvent<FileSelectedDetail>).detail;
   history.pushState({ screen: "viewer" } satisfies AppHistoryState, "");
-  showViewer(file);
+  showViewer(file, driveProvenance);
 });
 
 window.addEventListener("popstate", (event) => {

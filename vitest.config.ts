@@ -9,6 +9,12 @@ export default mergeConfig(
   defineConfig({
     test: {
       environment: "node",
+      // FilePickerScreen needs real HTMLElement/customElements globals to
+      // test its DOM wiring; every other test stays on the faster plain-node
+      // environment. PlanViewerScreen can't get the same treatment — it
+      // pulls in the vendor SweetHome3D engine, which depends on globals
+      // (a `java.*` shim, WebGL canvas) that don't work under jsdom.
+      environmentMatchGlobs: [["src/app/pickerScreen.test.ts", "jsdom"]],
       include: ["src/**/*.test.ts"],
     },
   }),

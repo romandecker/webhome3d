@@ -1,3 +1,4 @@
+import type { DriveProvenance } from "./driveProvenance.ts";
 import { loadHomeFromUrl } from "../engine/loadHome.ts";
 import { mountViewer, applyUnit, type MountedViewer } from "../engine/mountViewer.ts";
 import { formatTotalFloorArea } from "../engine/dimensions.ts";
@@ -79,6 +80,7 @@ export class PlanViewerScreen extends HTMLElement {
   #mounted: MountedViewer | null = null;
   #home: Home | null = null;
   #fileName = "";
+  #driveProvenance: DriveProvenance | null = null;
   #selectedItems: readonly Selectable[] = [];
   #unsubscribeUndoRedo: (() => void) | null = null;
   // navigator.platform is deprecated but still the most direct Mac signal;
@@ -298,8 +300,16 @@ export class PlanViewerScreen extends HTMLElement {
     if (this.#objectUrl) URL.revokeObjectURL(this.#objectUrl);
   }
 
-  loadFile(file: File): void {
+  /**
+   * `driveProvenance` is threaded through from the picker (see
+   * driveProvenance.ts) and held for the life of this viewer session — it's
+   * `null` for a plan opened via the local file picker. Not consumed here
+   * yet; the Save button (docs/adr/0012) will read it via
+   * `get driveProvenance()` to decide whether to render at all.
+   */
+  loadFile(file: File, driveProvenance: DriveProvenance | null = null): void {
     this.#fileName = file.name;
+    this.#driveProvenance = driveProvenance;
     const url = URL.createObjectURL(file);
     this.#objectUrl = url;
 
@@ -348,6 +358,10 @@ export class PlanViewerScreen extends HTMLElement {
     // same blob URL, well after the initial home parse resolves. Revoking
     // eagerly breaks those later fetches. See disconnectedCallback for the
     // actual cleanup point.
+  }
+
+  get driveProvenance(): DriveProvenance | null {
+    return this.#driveProvenance;
   }
 
   #applySettings(next: AppSettings): void {

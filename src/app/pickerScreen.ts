@@ -2,6 +2,8 @@ import { isGoogleDriveConfigured } from "./googleDriveConfig.ts";
 import { getAccessToken } from "./driveAuth.ts";
 import { searchDriveFiles, type DriveSearchResult } from "./driveBrowser.ts";
 import { DriveFileNotFoundError, downloadDriveFile } from "./driveDownload.ts";
+import { getDriveFileMetadata } from "./driveMetadata.ts";
+import type { DriveProvenance, FileSelectedDetail } from "./driveProvenance.ts";
 import {
   loadRecentFiles,
   saveRecentFiles,
@@ -172,7 +174,7 @@ export class FilePickerScreen extends HTMLElement {
     input.addEventListener("change", () => {
       const file = input.files?.[0];
       if (!file) return;
-      this.#emitFileSelected(file);
+      this.#emitFileSelected(file, null);
     });
 
     const driveButton = this.#require<HTMLButtonElement>(".picker__drive-button");
@@ -296,18 +298,21 @@ export class FilePickerScreen extends HTMLElement {
     this.#setStatus(`Opening "${name}"…`);
     try {
       const accessToken = await getAccessToken();
-      const blob = await downloadDriveFile(id, accessToken);
-      const file = new File([blob], name, {
+      const [blob, metadata] = await Promise.all([
+        downloadDriveFile(id, accessToken),
+        getDriveFileMetadata(id, accessToken),
+      ]);
+      const file = new File([blob], metadata.name, {
         type: blob.type || "application/octet-stream",
       });
       this.#recentFiles = withRecentFile(this.#recentFiles, {
         id,
-        name,
+        name: metadata.name,
         lastOpened: Date.now(),
       });
       saveRecentFiles(this.#recentFiles);
       this.#setStatus(null);
-      this.#emitFileSelected(file);
+      this.#emitFileSelected(file, metadata);
     } catch (error) {
       if (error instanceof DriveFileNotFoundError) {
         this.#recentFiles = withoutRecentFile(this.#recentFiles, id);
@@ -322,9 +327,12 @@ export class FilePickerScreen extends HTMLElement {
     }
   }
 
-  #emitFileSelected(file: File): void {
+  #emitFileSelected(file: File, driveProvenance: DriveProvenance | null): void {
     this.dispatchEvent(
-      new CustomEvent<File>("file-selected", { detail: file, bubbles: true }),
+      new CustomEvent<FileSelectedDetail>("file-selected", {
+        detail: { file, driveProvenance },
+        bubbles: true,
+      }),
     );
   }
 
