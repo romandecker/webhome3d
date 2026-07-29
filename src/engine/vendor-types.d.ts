@@ -37,6 +37,51 @@ declare module "sweethome3dts/SweetHome3D" {
     getHeight(): number | null;
   }
 
+  // Wall's own modify controller (ADR-0002): coupled-field arithmetic
+  // (distance-to-end-point <-> end point), inherited-height resolution and
+  // undo participation stay its job; our wall inspector only renders the
+  // field model built from its getters and calls its setters back. Unlike
+  // HomeFurnitureController, WallController exposes no isPropertyEditable —
+  // it has no such gate (verified against the vendored source), so the wall
+  // field model always shows every field.
+  export class WallController {
+    getXStart(): number | null;
+    setXStart(xStart: number | null): void;
+    getYStart(): number | null;
+    setYStart(yStart: number | null): void;
+    getXEnd(): number | null;
+    setXEnd(xEnd: number | null): void;
+    getYEnd(): number | null;
+    setYEnd(yEnd: number | null): void;
+    getDistanceToEndPoint(): number | null;
+    setDistanceToEndPoint(distanceToEndPoint: number | null, updateEndPoint?: boolean): void;
+    getThickness(): number | null;
+    setThickness(thickness: number | null): void;
+    // Null only for a mixed multi-wall selection; a single selected wall
+    // always resolves to one of the two shapes (see WallController's
+    // updateProperties()).
+    getShape(): WallController.WallShape | null;
+    setShape(shape: WallController.WallShape): void;
+    getRectangularWallHeight(): number | null;
+    setRectangularWallHeight(height: number | null): void;
+    getSlopingWallHeightAtStart(): number | null;
+    setSlopingWallHeightAtStart(height: number | null): void;
+    getSlopingWallHeightAtEnd(): number | null;
+    setSlopingWallHeightAtEnd(height: number | null): void;
+    // Degrees, unlike Wall.getArcExtent()/setArcExtent() which are radians.
+    // Resolves to 0 (not null) for a single selected wall with no arc.
+    getArcExtentInDegrees(): number | null;
+    setArcExtentInDegrees(arcExtentInDegrees: number | null): void;
+    modifyWalls(): void;
+  }
+
+  export namespace WallController {
+    enum WallShape {
+      RECTANGULAR_WALL,
+      SLOPING_WALL,
+    }
+  }
+
   export class Room {
     getName(): string | null;
     getArea(): number;
@@ -148,6 +193,7 @@ declare module "sweethome3dts/SweetHome3D" {
       preferences: unknown,
       controller: HomeFurnitureController,
     ): DialogView;
+    createWallView(preferences: unknown, controller: WallController): DialogView;
     // Selectable types the object inspector doesn't cover (see ADR-0002):
     // modifySelectedItem() dispatches to these unconditionally, so leaving
     // them unimplemented throws on double-tapping any of these five types.

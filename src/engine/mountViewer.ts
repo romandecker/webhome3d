@@ -8,7 +8,11 @@ import {
   type PlanController,
 } from "sweethome3dts/SweetHome3D";
 import type { PlanComponent } from "sweethome3dts/PlanComponent";
-import { WebHome3DViewFactory, type OpenFurnitureInspector } from "./viewFactory.js";
+import {
+  WebHome3DViewFactory,
+  type OpenFurnitureInspector,
+  type OpenWallInspector,
+} from "./viewFactory.js";
 import {
   setBackgroundImageDisplaySettings,
   type BackgroundImageDisplaySettings,
@@ -42,6 +46,7 @@ export function mountViewer(
   view3DContainerId: string,
   settings: InitialViewerSettings,
   openFurnitureInspector: OpenFurnitureInspector,
+  openWallInspector: OpenWallInspector,
 ): MountedViewer {
   const preferences = new DefaultUserPreferences();
   applyUnit(preferences, settings.unit);
@@ -51,6 +56,7 @@ export function mountViewer(
     planContainerId,
     view3DContainerId,
     openFurnitureInspector,
+    openWallInspector,
   );
   const controller = new HomeController(
     home,

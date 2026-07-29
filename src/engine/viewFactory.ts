@@ -7,6 +7,7 @@ import type {
   HomeFurnitureController,
   PlanController,
   ViewFactory,
+  WallController,
 } from "sweethome3dts/SweetHome3D";
 import type { UserPreferences } from "sweethome3dts/UserPreferences";
 import type { LengthUnitValue } from "sweethome3dts/LengthUnit";
@@ -26,6 +27,18 @@ const NO_OP_DIALOG_VIEW: DialogView = {
  */
 export type OpenFurnitureInspector = (
   controller: HomeFurnitureController,
+  lengthUnit: LengthUnitValue,
+) => void;
+
+/**
+ * Called every time the wall inspector should open for the given controller
+ * — a fresh WallController is constructed by the vendor's
+ * PlanController.modifySelectedWalls() on every double-tap/strip tap (see
+ * ADR-0002), so this fires once per open, already scoped to the current
+ * selection.
+ */
+export type OpenWallInspector = (
+  controller: WallController,
   lengthUnit: LengthUnitValue,
 ) => void;
 
@@ -53,6 +66,7 @@ export class WebHome3DViewFactory implements ViewFactory {
     private readonly planContainerId: string,
     private readonly view3DContainerId: string,
     private readonly openFurnitureInspector: OpenFurnitureInspector,
+    private readonly openWallInspector: OpenWallInspector,
   ) {}
 
   createPlanView(
@@ -89,6 +103,14 @@ export class WebHome3DViewFactory implements ViewFactory {
     return {
       displayView: () => {
         this.openFurnitureInspector(controller, preferences.getLengthUnit());
+      },
+    };
+  }
+
+  createWallView(preferences: UserPreferences, controller: WallController): DialogView {
+    return {
+      displayView: () => {
+        this.openWallInspector(controller, preferences.getLengthUnit());
       },
     };
   }

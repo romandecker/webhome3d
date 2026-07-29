@@ -310,6 +310,191 @@ if (statusText?.includes("Loaded")) {
     process.exitCode = 1;
   }
 
+  // --- Wall inspector, opened via a strip tap (issue #13) ---
+  // Same shape as the furniture inspector check above: expected field values
+  // are computed from the raw model (not the controller, which we don't
+  // reach into from here) using the same rules as wallFieldModel.ts —
+  // rectangular vs. sloping height, and distance derived from the end
+  // points — so this passes regardless of which wall happens to be first in
+  // the fixture.
+  const wallInspectorFieldSelector = (key) =>
+    `wall-inspector [data-key="${key}"] .inspector__field-input`;
+
+  const wallForInspector = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    const wall = mounted.home.getWalls()[0];
+    mounted.home.setSelectedItems([wall]);
+    const arcExtentRad = wall.getArcExtent();
+    return {
+      xStart: wall.getXStart(),
+      yStart: wall.getYStart(),
+      xEnd: wall.getXEnd(),
+      yEnd: wall.getYEnd(),
+      thickness: wall.getThickness(),
+      heightCm: wall.getHeight(),
+      heightAtEndCm: wall.getHeightAtEnd(),
+      isTrapezoidal: wall.isTrapezoidal(),
+      arcExtentDeg: arcExtentRad != null ? (arcExtentRad * 180) / Math.PI : 0,
+    };
+  });
+  await page.waitForTimeout(100);
+
+  const expectedWallFields = {
+    xStart: String(round1(wallForInspector.xStart)),
+    yStart: String(round1(wallForInspector.yStart)),
+    xEnd: String(round1(wallForInspector.xEnd)),
+    yEnd: String(round1(wallForInspector.yEnd)),
+    distance: String(
+      round1(
+        Math.hypot(
+          wallForInspector.xEnd - wallForInspector.xStart,
+          wallForInspector.yEnd - wallForInspector.yStart,
+        ),
+      ),
+    ),
+    thickness: String(round1(wallForInspector.thickness)),
+  };
+  if (wallForInspector.isTrapezoidal) {
+    expectedWallFields.heightAtStart = String(round1(wallForInspector.heightCm));
+    expectedWallFields.heightAtEnd = String(round1(wallForInspector.heightAtEndCm));
+  } else {
+    // A null height means the wall inherits the plan's default — shown as an
+    // empty field rather than the resolved number (issue #13's acceptance
+    // criteria), so the expectation is "" here too.
+    expectedWallFields.height =
+      wallForInspector.heightCm == null ? "" : String(round1(wallForInspector.heightCm));
+  }
+
+  await page.click("selection-strip .selection-strip");
+  await page.waitForSelector("wall-inspector .inspector:not(.is-hidden)");
+  await page.screenshot({ path: `${OUT_DIR}/spike-14-wall-inspector-open.png` });
+
+  const wallInspectorFields = {};
+  for (const key of Object.keys(expectedWallFields)) {
+    wallInspectorFields[key] = await page.inputValue(wallInspectorFieldSelector(key));
+  }
+  result.wallInspectorFields = { actual: wallInspectorFields, expected: expectedWallFields };
+  if (JSON.stringify(wallInspectorFields) !== JSON.stringify(expectedWallFields)) {
+    console.error("FAILED: wall inspector field values didn't match the selected wall", {
+      actual: wallInspectorFields,
+      expected: expectedWallFields,
+    });
+    process.exitCode = 1;
+  }
+
+  // Arc extent: read-only, shown only when non-zero.
+  const arcExtentFieldHidden = await page.$eval('wall-inspector [data-key="arc-extent"]', (el) => el.hidden);
+  const expectedArcExtentHidden = round1(wallForInspector.arcExtentDeg) === 0;
+  result.wallInspectorArcExtentHidden = { actual: arcExtentFieldHidden, expected: expectedArcExtentHidden };
+  if (arcExtentFieldHidden !== expectedArcExtentHidden) {
+    console.error("FAILED: wall inspector arc-extent visibility didn't match", {
+      actual: arcExtentFieldHidden,
+      expected: expectedArcExtentHidden,
+    });
+    process.exitCode = 1;
+  }
+
+  // Cancel: edit a field, close via Cancel, model must be untouched.
+  await page.fill(wallInspectorFieldSelector("thickness"), "999");
+  await page.click("wall-inspector .inspector__cancel");
+  await page.waitForSelector("wall-inspector .inspector.is-hidden", { state: "attached" });
+  await page.waitForSelector(".viewer:not(.inspector-open)");
+
+  const thicknessAfterCancel = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    return mounted.home.getWalls()[0].getThickness();
+  });
+  result.wallInspectorCancelLeftModelUntouched =
+    round1(thicknessAfterCancel) === round1(wallForInspector.thickness);
+  if (!result.wallInspectorCancelLeftModelUntouched) {
+    console.error("FAILED: Cancel mutated the wall's thickness", {
+      thicknessAfterCancel,
+      originalThickness: wallForInspector.thickness,
+    });
+    process.exitCode = 1;
+  }
+
+  // Plan view must be visible and correctly sized again after Cancel closes
+  // the inspector.
+  const planCanvasBoxAfterWallCancel = await (await page.$(planCanvasSelector)).boundingBox();
+  if (
+    !planCanvasBoxAfterWallCancel ||
+    planCanvasBoxAfterWallCancel.width === 0 ||
+    planCanvasBoxAfterWallCancel.height === 0
+  ) {
+    console.error("FAILED: plan view didn't resize back after Cancel closed the wall inspector", {
+      planCanvasBoxAfterWallCancel,
+    });
+    process.exitCode = 1;
+  }
+
+  // Apply: re-open, edit the same field, close via Apply, model must change.
+  await page.click("selection-strip .selection-strip");
+  await page.waitForSelector("wall-inspector .inspector:not(.is-hidden)");
+  await page.fill(wallInspectorFieldSelector("thickness"), "22");
+  await page.click("wall-inspector .inspector__apply");
+  await page.waitForSelector("wall-inspector .inspector.is-hidden", { state: "attached" });
+  await page.waitForSelector(".viewer:not(.inspector-open)");
+  await page.screenshot({ path: `${OUT_DIR}/spike-15-after-wall-inspector-apply.png` });
+
+  const thicknessAfterApply = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    return mounted.home.getWalls()[0].getThickness();
+  });
+  result.wallInspectorApplyMutatedModel = thicknessAfterApply === 22;
+  if (!result.wallInspectorApplyMutatedModel) {
+    console.error("FAILED: Apply didn't write the edited thickness back to the model", { thicknessAfterApply });
+    process.exitCode = 1;
+  }
+
+  // --- Inherited height survives Apply (issue #13) ---
+  // No wall in the fixture has a null (inherited) height, so one is forced
+  // here — this is the end-to-end seam for a real bug caught during review:
+  // WallController resolves a null height to the plan's default the moment
+  // it's constructed (see WallController.updateProperties()), so its own
+  // modifyWalls() always writes that resolved value back unless the field
+  // model explicitly resets it to null first (see wallFieldModel.ts's
+  // heightWasInherited handling). Editing an unrelated field (thickness) and
+  // pressing Apply must still leave the height inherited.
+  const inheritedHeightWall = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    const wall = mounted.home.getWalls()[1];
+    wall.setHeight(null);
+    mounted.home.setSelectedItems([wall]);
+    return { thickness: wall.getThickness() };
+  });
+  await page.waitForTimeout(100);
+
+  await page.click("selection-strip .selection-strip");
+  await page.waitForSelector("wall-inspector .inspector:not(.is-hidden)");
+
+  const heightFieldValueWhenInherited = await page.inputValue(wallInspectorFieldSelector("height"));
+  result.wallInspectorInheritedHeightShownEmpty = heightFieldValueWhenInherited === "";
+  if (!result.wallInspectorInheritedHeightShownEmpty) {
+    console.error("FAILED: inherited height wasn't shown as an empty field", {
+      heightFieldValueWhenInherited,
+    });
+    process.exitCode = 1;
+  }
+
+  await page.fill(wallInspectorFieldSelector("thickness"), String(round1(inheritedHeightWall.thickness) + 1));
+  await page.click("wall-inspector .inspector__apply");
+  await page.waitForSelector("wall-inspector .inspector.is-hidden", { state: "attached" });
+  await page.waitForSelector(".viewer:not(.inspector-open)");
+
+  const heightAfterUnrelatedApply = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    return mounted.home.getWalls()[1].getHeight();
+  });
+  result.wallInspectorInheritedHeightSurvivedApply = heightAfterUnrelatedApply === null;
+  if (!result.wallInspectorInheritedHeightSurvivedApply) {
+    console.error(
+      "FAILED: applying an unrelated field edit baked the plan's default height into an inherited wall",
+      { heightAfterUnrelatedApply },
+    );
+    process.exitCode = 1;
+  }
+
   // Multiple items: a non-tappable count, no measurement.
   await page.evaluate(() => {
     const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();

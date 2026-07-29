@@ -9,7 +9,9 @@ import { SELECTION_STRIP_HEIGHT_PX, type SelectionStrip } from "./selectionStrip
 import "./selectionStrip.ts";
 import type { FurnitureInspector } from "./furnitureInspector.ts";
 import "./furnitureInspector.ts";
-import type { Home, HomeFurnitureController, Selectable } from "sweethome3dts/SweetHome3D";
+import type { WallInspector } from "./wallInspector.ts";
+import "./wallInspector.ts";
+import { Wall, type Home, type HomeFurnitureController, type Selectable, type WallController } from "sweethome3dts/SweetHome3D";
 import type { LengthUnitValue } from "sweethome3dts/LengthUnit";
 
 type ViewMode = "2d" | "3d";
@@ -28,6 +30,7 @@ export class PlanViewerScreen extends HTMLElement {
   #settingsDialog!: SettingsDialog;
   #selectionStrip!: SelectionStrip;
   #furnitureInspector!: FurnitureInspector;
+  #wallInspector!: WallInspector;
   #mode: ViewMode = "2d";
   #objectUrl: string | null = null;
   #settings: AppSettings = loadSettings();
@@ -102,6 +105,7 @@ export class PlanViewerScreen extends HTMLElement {
       </div>
       <settings-dialog></settings-dialog>
       <furniture-inspector></furniture-inspector>
+      <wall-inspector></wall-inspector>
     `;
 
     this.#viewerEl = this.#require(".viewer");
@@ -112,6 +116,7 @@ export class PlanViewerScreen extends HTMLElement {
     this.#settingsDialog = this.#require("settings-dialog");
     this.#selectionStrip = this.#require("selection-strip");
     this.#furnitureInspector = this.#require("furniture-inspector");
+    this.#wallInspector = this.#require("wall-inspector");
 
     this.#require(".viewer__back").addEventListener("click", () => {
       history.back();
@@ -155,6 +160,7 @@ export class PlanViewerScreen extends HTMLElement {
             },
           },
           (controller, lengthUnit) => this.#openFurnitureInspector(controller, lengthUnit),
+          (controller, lengthUnit) => this.#openWallInspector(controller, lengthUnit),
         );
         home.addSelectionListener({
           selectionChanged: (event) =>
@@ -200,6 +206,26 @@ export class PlanViewerScreen extends HTMLElement {
   #openFurnitureInspector(controller: HomeFurnitureController, lengthUnit: LengthUnitValue): void {
     this.#viewerEl.classList.add("inspector-open");
     this.#furnitureInspector.open(controller, this.#settings.unit, lengthUnit, () => {
+      this.#viewerEl.classList.remove("inspector-open");
+      window.dispatchEvent(new Event("resize"));
+    });
+  }
+
+  /**
+   * WallController exposes no accessor back to the Wall(s) it's editing
+   * (only the home does, via its own private field) — the already-tracked
+   * selection from the selection listener is the only place to read the
+   * concrete Wall this inspector needs for its inherited-height display
+   * (see wallFieldModel.ts). Restricted to a single-wall selection, matching
+   * the rest of this feature's scope (see docs/adr's parent spec: rubber-band
+   * multi-selection is unreachable by touch).
+   */
+  #openWallInspector(controller: WallController, lengthUnit: LengthUnitValue): void {
+    const wall = this.#selectedItems.find((item): item is Wall => item instanceof Wall);
+    if (!wall) return;
+
+    this.#viewerEl.classList.add("inspector-open");
+    this.#wallInspector.open(controller, wall, this.#settings.unit, lengthUnit, () => {
       this.#viewerEl.classList.remove("inspector-open");
       window.dispatchEvent(new Event("resize"));
     });
