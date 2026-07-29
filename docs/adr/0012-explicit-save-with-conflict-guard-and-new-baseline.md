@@ -7,6 +7,8 @@ today (dragging items, the object-inspector dialog — see
 [ADR-0001](./0001-scratch-edits-are-ephemeral.md) and
 [ADR-0002](./0002-object-inspector-reuses-vendor-modify-controllers.md)) persistable.
 Adding/removing furniture, walls or rooms is a separate, later decision.
+**Resolved by [ADR-0013](./0013-editing-ui-stays-modify-only.md):** not for
+now — editing stays modify-only.
 
 ## Decisions
 
