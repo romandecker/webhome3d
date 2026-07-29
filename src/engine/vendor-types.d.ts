@@ -109,9 +109,23 @@ declare module "sweethome3dts/SweetHome3D" {
 
   export class HomePieceOfFurniture {
     getName(): string;
+    getX(): number;
+    getY(): number;
+    // Radians, clockwise — see HomePieceOfFurniture.js. Used by the
+    // measurement tool's snapping (#27) to resolve the piece's rotated
+    // bounding-box corners, not just its axis-aligned width/depth.
+    getAngle(): number;
     getWidth(): number;
     getDepth(): number;
     getHeight(): number;
+    // The plan footprint's width/depth (after any pitch/roll tilt is
+    // accounted for) — what getShape() itself actually builds its plan
+    // rectangle from (SweetHome3D.ts's HomePieceOfFurniture.getShape()),
+    // not getWidth()/getDepth(), which can diverge from it for a tilted
+    // piece. The measurement tool's snapping (#27) matches getShape()'s own
+    // notion of the piece's bounding-box corners by using these instead.
+    getWidthInPlan(): number;
+    getDepthInPlan(): number;
   }
 
   export class HomeDoorOrWindow extends HomePieceOfFurniture {}

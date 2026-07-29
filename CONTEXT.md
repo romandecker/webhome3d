@@ -40,6 +40,10 @@ _Avoid_: Unsaved change, draft, pending edit
 A transient, point-to-point distance overlay on the 2D plan: the user places
 a start and an end point, and sees the distance between them. It is never
 written to the plan model — starting a new one or leaving Measurement mode
-discards it entirely.
+discards it entirely. Point placement snaps to the nearest wall endpoint,
+room vertex, or furniture bounding-box corner by default; a snapping toggle
+within the tool's own UI (not the global settings) can turn this off in
+favor of the raw point under the pin, and always resets to on when
+Measurement mode is (re-)entered.
 _Avoid_: Dimension line (a real, persisted plan object — see the neutralised
 types in ADR-0002), ruler, measure tool
