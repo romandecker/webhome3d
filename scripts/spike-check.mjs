@@ -68,6 +68,20 @@ const result = {
 const planCanvasSelector = '[id="home-plan.canvas"]';
 
 if (statusText?.includes("Loaded")) {
+  // Checked here, immediately after load and before any other touch test
+  // runs — later checks unwind via undo() to reach a "clean" (canUndo-false)
+  // baseline, but that leaves a populated redo stack, which the control
+  // (#22) correctly stays visible for. Absence is only guaranteed at this
+  // true, never-edited starting point.
+  result.undoRedoControlAbsentBeforeAnyEdit = await page.evaluate(() => {
+    const el = document.querySelector("undo-redo-control .undo-redo");
+    return el != null && el.classList.contains("is-hidden");
+  });
+  if (!result.undoRedoControlAbsentBeforeAnyEdit) {
+    console.error("FAILED: the undo/redo control was visible before any edit had ever been made");
+    process.exitCode = 1;
+  }
+
   // --- Touch test 1: drag/orbit on the 3D canvas ---
   // 3D view is hidden by default (2D-first, per decision #12) — toggle to it.
   await page.click("plan-viewer-screen .viewer__toggle");
@@ -246,6 +260,85 @@ if (statusText?.includes("Loaded")) {
     }
 
     await page.screenshot({ path: `${OUT_DIR}/spike-03b-after-undo-redo.png` });
+
+    // --- Touch test 5: floating undo/redo control (#22) ---
+    // Mirrors touch test 4 above but drives the floating control's buttons
+    // instead of the keyboard shortcut, per #22's own acceptance criteria.
+    // "Absent before any edit" is checked once, right after load, above —
+    // unwinding to canUndo-false via undo() (as done here for a known
+    // baseline) leaves a populated redo stack, which correctly keeps the
+    // control visible, so that assertion can't be repeated at this point.
+    const undoButtonSelector = "undo-redo-control .undo-redo__undo";
+    const redoButtonSelector = "undo-redo-control .undo-redo__redo";
+    const isControlVisible = () =>
+      page.evaluate(() => {
+        const el = document.querySelector("undo-redo-control .undo-redo");
+        return el != null && !el.classList.contains("is-hidden");
+      });
+
+    await page.evaluate(() => {
+      const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+      let guard = 0;
+      while (!mounted.undoRedo.isClean() && guard++ < 50) {
+        mounted.undoRedo.undo();
+      }
+      mounted.home.setSelectedItems([mounted.home.getFurniture()[0]]);
+    });
+    await page.waitForTimeout(100);
+
+    const beforeControlDrag = await readFurniturePosition();
+    const controlScreenPoint = await page.evaluate(({ x, y }) => {
+      const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+      return {
+        x: mounted.planView.convertXModelToScreen(x),
+        y: mounted.planView.convertYModelToScreen(y),
+      };
+    }, beforeControlDrag);
+
+    await dispatchTouchDrag(
+      page,
+      planCanvasSelector,
+      controlScreenPoint.x,
+      controlScreenPoint.y,
+      controlScreenPoint.x + 60,
+      controlScreenPoint.y + 40,
+    );
+    await page.waitForTimeout(300);
+
+    const afterControlDrag = await readFurniturePosition();
+    result.undoRedoControlVisibleAfterDrag = await isControlVisible();
+    if (!result.undoRedoControlVisibleAfterDrag) {
+      console.error("FAILED: the undo/redo control didn't appear after a drag");
+      process.exitCode = 1;
+    }
+
+    await page.click(undoButtonSelector);
+    await page.waitForTimeout(300);
+
+    const afterControlUndo = await readFurniturePosition();
+    result.undoButtonRestoredFurniturePosition = sameRoundedPosition(afterControlUndo, beforeControlDrag);
+    if (!result.undoButtonRestoredFurniturePosition) {
+      console.error("FAILED: tapping the undo button didn't restore the dragged furniture's position", {
+        beforeControlDrag,
+        afterControlUndo,
+      });
+      process.exitCode = 1;
+    }
+
+    await page.click(redoButtonSelector);
+    await page.waitForTimeout(300);
+
+    const afterControlRedo = await readFurniturePosition();
+    result.redoButtonReappliedFurnitureMove = sameRoundedPosition(afterControlRedo, afterControlDrag);
+    if (!result.redoButtonReappliedFurnitureMove) {
+      console.error("FAILED: tapping the redo button didn't reapply the furniture move", {
+        afterControlDrag,
+        afterControlRedo,
+      });
+      process.exitCode = 1;
+    }
+
+    await page.screenshot({ path: `${OUT_DIR}/spike-03c-after-undo-redo-control.png` });
   } else {
     result.undoRedoAndScratchIndicatorCheck = "SKIPPED: fixture has no furniture";
   }

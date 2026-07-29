@@ -8,6 +8,8 @@ import type { SettingsDialog } from "./settingsDialog.ts";
 import "./settingsDialog.ts";
 import { SELECTION_STRIP_HEIGHT_PX, type SelectionStrip } from "./selectionStrip.ts";
 import "./selectionStrip.ts";
+import type { UndoRedoControl } from "./undoRedoControl.ts";
+import "./undoRedoControl.ts";
 import type { FurnitureInspector } from "./furnitureInspector.ts";
 import "./furnitureInspector.ts";
 import type { WallInspector } from "./wallInspector.ts";
@@ -41,6 +43,7 @@ export class PlanViewerScreen extends HTMLElement {
   #toggleButton!: HTMLButtonElement;
   #settingsDialog!: SettingsDialog;
   #selectionStrip!: SelectionStrip;
+  #undoRedoControl!: UndoRedoControl;
   #furnitureInspector!: FurnitureInspector;
   #wallInspector!: WallInspector;
   #roomInspector!: RoomInspector;
@@ -142,6 +145,7 @@ export class PlanViewerScreen extends HTMLElement {
         <div id="home-plan" class="viewer__plan"></div>
         <canvas id="home-3d-view" class="viewer__3d is-hidden"></canvas>
         <selection-strip></selection-strip>
+        <undo-redo-control></undo-redo-control>
       </div>
       <settings-dialog></settings-dialog>
       <furniture-inspector></furniture-inspector>
@@ -157,6 +161,7 @@ export class PlanViewerScreen extends HTMLElement {
     this.#toggleButton = this.#require<HTMLButtonElement>(".viewer__toggle");
     this.#settingsDialog = this.#require("settings-dialog");
     this.#selectionStrip = this.#require("selection-strip");
+    this.#undoRedoControl = this.#require("undo-redo-control");
     this.#furnitureInspector = this.#require("furniture-inspector");
     this.#wallInspector = this.#require("wall-inspector");
     this.#roomInspector = this.#require("room-inspector");
@@ -174,6 +179,14 @@ export class PlanViewerScreen extends HTMLElement {
     });
     this.#selectionStrip.addEventListener("inspect", () => {
       this.#mounted?.controller.getPlanController().modifySelectedItem();
+    });
+    this.#undoRedoControl.addEventListener("undo", () => {
+      const undoRedo = this.#mounted?.undoRedo;
+      if (undoRedo?.canUndo()) undoRedo.undo();
+    });
+    this.#undoRedoControl.addEventListener("redo", () => {
+      const undoRedo = this.#mounted?.undoRedo;
+      if (undoRedo?.canRedo()) undoRedo.redo();
     });
     // Attached to window, not `this`: the vendored PlanComponent's container
     // is never actually DOM-focusable (see PlanComponent.js — it calls
@@ -228,8 +241,10 @@ export class PlanViewerScreen extends HTMLElement {
         this.#unsubscribeUndoRedo?.();
         this.#unsubscribeUndoRedo = this.#mounted.undoRedo.subscribe(() => {
           this.#updateScratchIndicator();
+          this.#updateUndoRedoControl();
         });
         this.#updateScratchIndicator();
+        this.#updateUndoRedoControl();
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
@@ -315,6 +330,7 @@ export class PlanViewerScreen extends HTMLElement {
     const visibilityChanged = this.#selectionStrip.update(items, this.#settings.unit);
     this.#planEl.classList.toggle("has-selection-strip", items.length > 0);
     this.#view3DEl.classList.toggle("has-selection-strip", items.length > 0);
+    this.#undoRedoControl.setHasSelectionStrip(items.length > 0);
     if (visibilityChanged) {
       // Same reasoning as #setMode: a CSS height change alone doesn't
       // trigger PlanComponent's canvas resize, only a window "resize" event
@@ -345,6 +361,12 @@ export class PlanViewerScreen extends HTMLElement {
   #updateScratchIndicator(): void {
     const isClean = this.#mounted?.undoRedo.isClean() ?? true;
     this.#scratchIndicatorEl.classList.toggle("is-hidden", isClean);
+  }
+
+  /** Feeds the floating touch control (#22) from the same state the keyboard shortcut reads. */
+  #updateUndoRedoControl(): void {
+    const undoRedo = this.#mounted?.undoRedo;
+    this.#undoRedoControl.update(undoRedo?.canUndo() ?? false, undoRedo?.canRedo() ?? false);
   }
 
   #setMode(mode: ViewMode): void {
