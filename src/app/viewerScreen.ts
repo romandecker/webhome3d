@@ -1,6 +1,8 @@
 import type { DriveProvenance } from "./driveProvenance.ts";
 import { getAccessToken } from "./driveAuth.ts";
-import { uploadDriveFile } from "./driveUpload.ts";
+import { createDriveFile, uploadDriveFile } from "./driveUpload.ts";
+import { downloadDriveFile } from "./driveDownload.ts";
+import { getDriveFileMetadata } from "./driveMetadata.ts";
 import { loadHomeFromUrl } from "../engine/loadHome.ts";
 import { writeHomeToBlob } from "../engine/homeSerializer.ts";
 import { mountViewer, applyUnit, type MountedViewer } from "../engine/mountViewer.ts";
@@ -10,6 +12,8 @@ import { isEditableElementFocused, isRedoShortcut, isUndoShortcut } from "../eng
 import { loadSettings, saveSettings, type AppSettings } from "./settings.ts";
 import type { SettingsDialog } from "./settingsDialog.ts";
 import "./settingsDialog.ts";
+import type { SaveConflictDialog } from "./saveConflictDialog.ts";
+import "./saveConflictDialog.ts";
 import { SELECTION_STRIP_HEIGHT_PX, type SelectionStrip } from "./selectionStrip.ts";
 import "./selectionStrip.ts";
 import type { UndoRedoControl } from "./undoRedoControl.ts";
@@ -85,6 +89,7 @@ export class PlanViewerScreen extends HTMLElement {
   #measurementRafId: number | null = null;
   #saveButton!: HTMLButtonElement;
   #saveErrorEl!: HTMLElement;
+  #saveConflictDialog!: SaveConflictDialog;
   #mode: ViewMode = "2d";
   #objectUrl: string | null = null;
   #settings: AppSettings = loadSettings();
@@ -247,6 +252,7 @@ export class PlanViewerScreen extends HTMLElement {
         <undo-redo-control></undo-redo-control>
       </div>
       <settings-dialog></settings-dialog>
+      <save-conflict-dialog></save-conflict-dialog>
       <furniture-inspector></furniture-inspector>
       <wall-inspector></wall-inspector>
       <room-inspector></room-inspector>
@@ -271,6 +277,7 @@ export class PlanViewerScreen extends HTMLElement {
     this.#measurementBar = this.#require("measurement-bar");
     this.#saveButton = this.#require<HTMLButtonElement>(".viewer__save");
     this.#saveErrorEl = this.#require(".viewer__save-error");
+    this.#saveConflictDialog = this.#require("save-conflict-dialog");
 
     this.#require(".viewer__back").addEventListener("click", () => {
       history.back();
@@ -561,10 +568,15 @@ export class PlanViewerScreen extends HTMLElement {
 
   /**
    * Tapping Save is itself the deliberate action — no confirmation dialog
-   * (docs/adr/0012). The access token is requested synchronously from this
-   * handler (a real user gesture), matching driveAuth.ts's requirement. A
-   * failed upload leaves in-memory edits untouched — nothing here mutates
-   * `home` — so the user can just retry.
+   * on top of the tap (docs/adr/0012). The access token is requested
+   * synchronously from this handler (a real user gesture), matching
+   * driveAuth.ts's requirement. Immediately before uploading, re-checks the
+   * Drive file's `modifiedTime` against the value captured at load
+   * (docs/adr/0012's conflict guard, #32) — a match proceeds with the
+   * unconditional overwrite #31 already did; a mismatch blocks the upload
+   * and hands off to the conflict dialog instead. A failed upload leaves
+   * in-memory edits untouched — nothing here mutates `home` — so the user
+   * can just retry.
    */
   async #handleSave(): Promise<void> {
     const provenance = this.#driveProvenance;
@@ -572,23 +584,116 @@ export class PlanViewerScreen extends HTMLElement {
     const mounted = this.#mounted;
     if (!provenance || !home || !mounted || this.#saving) return;
 
+    await this.#runSaveOperation(async () => {
+      const accessToken = await getAccessToken();
+      const latest = await getDriveFileMetadata(provenance.id, accessToken);
+      if (latest.modifiedTime !== provenance.modifiedTime) {
+        // Deliberately not re-checked again before "overwrite anyway" fires:
+        // that choice is the user already declaring "replace whatever's
+        // there," so a second conflict prompt for the same decision would
+        // just contradict the choice they already made.
+        this.#saveConflictDialog.open({
+          onDiscardAndReload: () => void this.#discardAndReloadFromDrive(provenance),
+          onSaveAsNewFile: () =>
+            void this.#runSaveOperation(() => this.#saveAsNewDriveFile(home, mounted, provenance)),
+          onOverwriteAnyway: () =>
+            void this.#runSaveOperation(() => this.#writeToExistingDriveFile(home, mounted, provenance)),
+        });
+        return;
+      }
+      await this.#writeToExistingDriveFile(home, mounted, provenance, accessToken);
+    });
+  }
+
+  /**
+   * Shared `#saving`/error/button bookkeeping around every Drive write —
+   * the conflict-free path from #handleSave and both dialog-triggered
+   * choices that still write (overwrite-anyway, save-as-new) all need it.
+   */
+  async #runSaveOperation(operation: () => Promise<void>): Promise<void> {
     this.#saving = true;
     this.#saveErrorEl.textContent = "";
     this.#updateSaveButton();
     try {
-      const accessToken = await getAccessToken();
-      const blob = await writeHomeToBlob(home, provenance.name);
-      await uploadDriveFile(provenance.id, blob, accessToken);
-      mounted.undoRedo.markClean();
-      this.#updateScratchIndicator();
+      await operation();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.#saveErrorEl.textContent = `Save failed: ${message}`;
-      console.error(error);
+      this.#reportSaveError(error);
     } finally {
       this.#saving = false;
       this.#updateSaveButton();
     }
+  }
+
+  /**
+   * The unconditional `files.update` overwrite — used both by the
+   * conflict-free path and by the "overwrite anyway" conflict choice. Takes
+   * an already-fetched `accessToken` when the caller has one (the
+   * conflict-free path, from the same gesture as its `modifiedTime` check);
+   * fetches its own otherwise, since "overwrite anyway" fires from its own
+   * later gesture (the dialog click).
+   */
+  async #writeToExistingDriveFile(
+    home: Home,
+    mounted: MountedViewer,
+    provenance: DriveProvenance,
+    accessToken?: string,
+  ): Promise<void> {
+    const token = accessToken ?? (await getAccessToken());
+    const blob = await writeHomeToBlob(home, provenance.name);
+    const { modifiedTime } = await uploadDriveFile(provenance.id, blob, token);
+    this.#driveProvenance = { ...provenance, modifiedTime };
+    mounted.undoRedo.markClean();
+    this.#updateScratchIndicator();
+  }
+
+  /**
+   * "Save my edits as a new file" — uploads via `files.create`, leaving the
+   * conflicting original untouched, and adopts the new file's id as this
+   * session's Drive provenance so a subsequent Save targets it
+   * (docs/adr/0012). Fetches its own access token from its own gesture (the
+   * dialog click), same reasoning as #writeToExistingDriveFile's
+   * overwrite-anyway path.
+   */
+  async #saveAsNewDriveFile(
+    home: Home,
+    mounted: MountedViewer,
+    provenance: DriveProvenance,
+  ): Promise<void> {
+    const accessToken = await getAccessToken();
+    const blob = await writeHomeToBlob(home, provenance.name);
+    const { id, modifiedTime } = await createDriveFile(provenance.name, blob, accessToken);
+    this.#driveProvenance = { id, name: provenance.name, modifiedTime };
+    mounted.undoRedo.markClean();
+    this.#updateScratchIndicator();
+  }
+
+  /**
+   * "Discard my edits and reload the latest version" — re-downloads the
+   * current Drive file and re-mounts the viewer from it via the same
+   * `loadFile` path a fresh open uses, dropping this session's scratch
+   * edits (docs/adr/0012).
+   */
+  async #discardAndReloadFromDrive(provenance: DriveProvenance): Promise<void> {
+    this.#saveErrorEl.textContent = "";
+    try {
+      const accessToken = await getAccessToken();
+      const [blob, metadata] = await Promise.all([
+        downloadDriveFile(provenance.id, accessToken),
+        getDriveFileMetadata(provenance.id, accessToken),
+      ]);
+      const file = new File([blob], metadata.name, {
+        type: blob.type || "application/octet-stream",
+      });
+      this.loadFile(file, metadata);
+    } catch (error) {
+      this.#reportSaveError(error);
+    }
+  }
+
+  #reportSaveError(error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
+    this.#saveErrorEl.textContent = `Save failed: ${message}`;
+    console.error(error);
   }
 
   /** Feeds the floating touch control (#22) from the same state the keyboard shortcut reads. */

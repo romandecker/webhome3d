@@ -26,16 +26,23 @@ Adding/removing furniture, walls or rooms is a separate, later decision.
   `files.get` metadata call right before the write. A mismatch means the
   Drive file changed since this session opened it.
 - **Conflict resolution never silently overwrites and never merges.** On a
-  mismatch, the save is blocked and the user must choose:
-  - discard this session's edits and reload the latest Drive version, or
+  mismatch, the save is blocked and the user must choose one of three
+  explicit options:
+  - discard this session's edits and reload the latest Drive version;
   - keep the edits by saving them as a **new** Drive file (`files.create`,
     not `files.update`), leaving the original untouched for manual
-    reconciliation.
+    reconciliation; or
+  - overwrite the Drive file anyway with this session's edits, replacing
+    whatever changed there since load.
 
   Merging two independent edits to a binary/XML `.sh3d` plan isn't realistic
-  for a first cut, and a silent overwrite is exactly the class of data loss
+  for a first cut, and a *silent* overwrite is exactly the class of data loss
   [ADR-0001](./0001-scratch-edits-are-ephemeral.md) was written to avoid
-  ("this app must not be able to corrupt them").
+  ("this app must not be able to corrupt them"). The third option above isn't
+  that: it's a deliberate, per-conflict choice the user makes from the same
+  blocking dialog as the other two, with the other person's changes named as
+  the cost — never a default, and never reached without the conflict check
+  firing first.
 - **A successful save becomes the new baseline.** The modified indicator
   clears, and "Revert to file" (ADR-0001's interim escape hatch) now reverts
   to the just-saved state, not the original pre-edit load. This needs only
@@ -57,9 +64,13 @@ conflict, a flaky connection producing a partial write — each of which would
 need its own design decision anyway. An explicit button keeps the user in
 control of when scratch edits become real.
 
-**Warn but allow overwrite anyway on conflict.** Rejected: this is the silent
-data-loss path ADR-0001 already argued against, just with an extra dialog in
-front of it.
+**Warn but allow overwrite anyway on conflict, as the *only* choice offered.**
+Rejected in that form: a dialog whose one path forward is "overwrite" isn't a
+real choice, so it's the same silent-overwrite outcome ADR-0001 argued
+against with extra steps in front of it. Offered instead as a third option
+*alongside* discard-and-reload and save-as-new, so a user who has verified
+the other change doesn't matter (or wants their edit to win) isn't forced to
+create a copy just to keep working.
 
 **Block conflict resolution with only "reload latest," no save-as-copy.**
 Rejected: it destroys the user's own edits with no way to keep them, which is

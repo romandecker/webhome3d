@@ -12,16 +12,20 @@ export class DriveFileNotFoundError extends Error {
 
 /**
  * Shared status-check for every plain-fetch call against the Drive REST API
- * (download, metadata, upload) — a 404/403 always means "this file is gone
- * or we lost access to it" (see DriveFileNotFoundError), anything else
- * non-ok is a generic failure labelled with the caller's own operation name.
+ * (download, metadata, upload, create) — for a call scoped to an existing
+ * `fileId`, a 404/403 always means "this file is gone or we lost access to
+ * it" (see DriveFileNotFoundError); pass `null` for calls with no existing
+ * file to be missing (e.g. `files.create`), where a 403 means something
+ * else entirely (no permission to create, not "not found") and falls
+ * through to the generic failure below, labelled with the caller's own
+ * operation name.
  */
 export function assertOkDriveResponse(
   response: Response,
-  fileId: string,
+  fileId: string | null,
   operation: string,
 ): void {
-  if (response.status === 404 || response.status === 403) {
+  if (fileId !== null && (response.status === 404 || response.status === 403)) {
     throw new DriveFileNotFoundError(fileId);
   }
   if (!response.ok) {
