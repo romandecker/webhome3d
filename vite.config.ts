@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+import { VitePWA } from "vite-plugin-pwa";
 import { syncVendorResourcesPlugin } from "./src/build/syncVendorResourcesPlugin.ts";
 
 const vendorSrc = fileURLToPath(
@@ -7,7 +8,44 @@ const vendorSrc = fileURLToPath(
 );
 
 export default defineConfig({
-  plugins: [syncVendorResourcesPlugin()],
+  plugins: [
+    syncVendorResourcesPlugin(),
+    // App-shell half of the PWA offline story (see issue #8) — precaches
+    // every built asset plus the engine resources under public/lib/
+    // (localization JSON, cursor/pattern PNGs) so the shell loads with no
+    // network after a first successful visit. The other half — caching the
+    // last-opened file(s) themselves — is handled separately in
+    // fileCache.ts, since those come from Drive/local-disk at runtime
+    // rather than being build output.
+    VitePWA({
+      registerType: "autoUpdate",
+      includeAssets: ["icon.svg", "icon-192.png", "icon-512.png"],
+      workbox: {
+        // Defaults only cover js/css/html/ico/png/svg; the vendored engine
+        // also ships localization strings as .json.
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,json}"],
+        // The vendored engine's main bundle exceeds workbox's 2MB default.
+        maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
+      },
+      manifest: {
+        name: "webhome3d",
+        short_name: "webhome3d",
+        description: "View and scratch-edit SweetHome3D floor plans on the go",
+        start_url: "/",
+        display: "standalone",
+        background_color: "#ffffff",
+        theme_color: "#2563eb",
+        icons: [
+          // PNG sizes alongside the SVG: some Android/Chrome versions still
+          // require a raster icon set to offer the install prompt/WebAPK,
+          // even though SVG-only is otherwise valid per spec.
+          { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+          { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
+        ],
+      },
+    }),
+  ],
   resolve: {
     alias: {
       "sweethome3dts/": `${vendorSrc}/`,

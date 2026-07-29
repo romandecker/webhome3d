@@ -4,6 +4,7 @@ import { searchDriveFiles, type DriveSearchResult } from "./driveBrowser.ts";
 import { DriveFileNotFoundError, downloadDriveFile } from "./driveDownload.ts";
 import { getDriveFileMetadata } from "./driveMetadata.ts";
 import type { DriveProvenance, FileSelectedDetail } from "./driveProvenance.ts";
+import { cacheOpenedFile, getCachedFile, pruneFileCache } from "./fileCache.ts";
 import {
   loadRecentFiles,
   saveRecentFiles,
@@ -302,15 +303,15 @@ export class FilePickerScreen extends HTMLElement {
         downloadDriveFile(id, accessToken),
         getDriveFileMetadata(id, accessToken),
       ]);
-      const file = new File([blob], metadata.name, {
-        type: blob.type || "application/octet-stream",
-      });
+      const file = toFile(blob, metadata.name);
       this.#recentFiles = withRecentFile(this.#recentFiles, {
         id,
         name: metadata.name,
         lastOpened: Date.now(),
       });
       saveRecentFiles(this.#recentFiles);
+      void pruneFileCache(this.#recentFiles.map((recentFile) => recentFile.id));
+      void cacheOpenedFile(id, { blob, name: metadata.name });
       this.#setStatus(null);
       this.#emitFileSelected(file, metadata);
     } catch (error) {
@@ -321,6 +322,26 @@ export class FilePickerScreen extends HTMLElement {
         this.#setStatus(`"${name}" is no longer available and was removed from Recent.`);
         return;
       }
+
+      // A network failure (offline, the common case, or a request that
+      // never reached Drive at all) falls back to whatever this file's last
+      // successful open cached. Anything else — an auth failure, a
+      // cancelled sign-in — surfaces normally below instead of silently
+      // serving a stale copy while online. No Drive provenance for the
+      // resulting File: without a fresh `modifiedTime` there's no accurate
+      // Save baseline (see ADR-0012), and per the PWA shell scope (issue #8)
+      // offline editing isn't required — this plan just becomes viewable,
+      // same as a locally opened one.
+      const cached = isLikelyOffline(error) ? await getCachedFile(id) : null;
+      if (cached) {
+        const file = toFile(cached.blob, cached.name);
+        this.#setStatus(
+          `Opened "${cached.name}" from an offline copy — this may not be the latest version.`,
+        );
+        this.#emitFileSelected(file, null);
+        return;
+      }
+
       const message = error instanceof Error ? error.message : String(error);
       this.#setStatus(`Couldn't open "${name}": ${message}`);
       console.error(error);
@@ -349,6 +370,24 @@ export class FilePickerScreen extends HTMLElement {
 }
 
 customElements.define("file-picker-screen", FilePickerScreen);
+
+/**
+ * `fetch` (and the GIS script load `getAccessToken` falls back to) throws a
+ * plain `TypeError` when a request never reaches the network — the signal
+ * this repo has for "we're offline" without a dedicated offline event.
+ * `navigator.onLine` is checked too since a fully offline browser sometimes
+ * fails the GIS script load with a different Error subtype. Anything else
+ * (a 401, a cancelled sign-in) is a real failure the offline-cache fallback
+ * must not paper over.
+ */
+function isLikelyOffline(error: unknown): boolean {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  return error instanceof TypeError;
+}
+
+function toFile(blob: Blob, name: string): File {
+  return new File([blob], name, { type: blob.type || "application/octet-stream" });
+}
 
 function escapeHtml(text: string): string {
   return text
