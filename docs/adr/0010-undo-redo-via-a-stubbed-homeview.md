@@ -28,10 +28,32 @@ state `HomeController.undo()`/`redo()` already compute correctly.
   vendor's own controller rather than bypass it, even though bypassing looks like less
   code up front.
 - Implementing `createHomeView` means `HomeController.getView()` can now succeed. This
-  may, as a side effect, cause `addListeners()`'s `HomeController$8` listener to start
+  does, as a side effect, cause `addListeners()`'s `HomeController$8` listener to start
   firing and `home.isModified()` to start becoming true — something ADR-0001 said never
-  happens in this app's shell. This shouldn't matter functionally (the scratch-edit
+  happens in this app's shell. This doesn't matter functionally (the scratch-edit
   indicator is driven by `isClean()`/our own listener per #20, not by
-  `home.isModified()`), but is worth a sanity check once #21 lands.
+  `home.isModified()`), and confirmed harmless — see below.
+- **The bigger side effect, found while landing #21: `addListeners()` also registers a
+  reactive home-selection listener that this app already triggers constantly (every
+  tap-to-select).** That listener's `enableActionsBoundToSelection()` unconditionally
+  calls `getFurnitureCatalogController().getView()` and `getFurnitureController().getView()`
+  — two `ViewFactory` methods (`createFurnitureCatalogView`/`createFurnitureView`) this
+  app never had a reason to implement before, since neither a furniture-catalog browser
+  nor a furniture-list table exists in this UI. Both now have no-op stubs (mirroring the
+  five no-op views ADR-0002 already added), or every selection after the first
+  `getView()` call throws.
+- **Ordering matters for when `createHomeView` first runs.** `mountViewer.ts` forces it
+  eagerly (so the very first drag/edit is tracked, not just edits after the first
+  undo/redo keypress) — but only *after* `getPlanController()`/`getHomeController3D()`
+  have both already been constructed, not before. `HomeController3D`'s own constructor
+  selects a default camera via `home.setSelectedItems(...)`; if the selection listener
+  above is already registered at that point, it calls back into
+  `getHomeController3D()` while that same constructor is still running — unbounded
+  recursion. Constructing both controllers first, then forcing `getView()`, avoids it.
+- Our own undo/redo state (see `undoRedo.ts`) sets `canUndo`/`canRedo` directly from its
+  own `UndoableEditSupport` listener, not from `HomeController$8`'s `setEnabled()` calls
+  — per ADR-0001's "driven by our own listener" requirement, this app's dirty-tracking
+  must not depend on `addListeners()` having run at all, only on `HomeController.undo()`/
+  `redo()` being callable once the user actually presses the shortcut.
 - Resolves the open question in ADR-0001; that ADR now points here instead of leaving it
   unresolved.
