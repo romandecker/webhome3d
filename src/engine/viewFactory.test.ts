@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { HomeFurnitureController, RoomController, WallController } from "sweethome3dts/SweetHome3D";
+import type {
+  HomeController,
+  HomeFurnitureController,
+  RoomController,
+  WallController,
+} from "sweethome3dts/SweetHome3D";
 import type { UserPreferences } from "sweethome3dts/UserPreferences";
 import type { LengthUnitValue } from "sweethome3dts/LengthUnit";
 
@@ -137,5 +142,29 @@ describe("WebHome3DViewFactory createRoomView", () => {
     view.displayView(null);
 
     expect(openRoomInspector).toHaveBeenCalledWith(controller);
+  });
+});
+
+describe("WebHome3DViewFactory createHomeView", () => {
+  it("getUndoRedo() throws before createHomeView() has run", () => {
+    const factory = new WebHome3DViewFactory("home-plan", "home-3d-view", vi.fn(), vi.fn(), vi.fn());
+
+    expect(() => factory.getUndoRedo()).toThrow();
+  });
+
+  it("returns a stub HomeView and exposes the resulting UndoRedoController via getUndoRedo()", () => {
+    const factory = new WebHome3DViewFactory("home-plan", "home-3d-view", vi.fn(), vi.fn(), vi.fn());
+    const controller = {
+      getUndoableEditSupport: () => ({ addUndoableEditListener: vi.fn() }),
+      undo: vi.fn(),
+      redo: vi.fn(),
+    } as unknown as HomeController;
+
+    const homeView = factory.createHomeView(null!, null, controller);
+
+    expect(typeof homeView.setEnabled).toBe("function");
+    expect(typeof homeView.setUndoRedoName).toBe("function");
+    expect(factory.getUndoRedo()).toBe(factory.getUndoRedo());
+    expect(factory.getUndoRedo().isClean()).toBe(true);
   });
 });

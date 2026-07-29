@@ -2,9 +2,12 @@ import { PlanComponent } from "sweethome3dts/PlanComponent";
 import { HomeComponent3D } from "sweethome3dts/HomeComponent3D";
 import type {
   DialogView,
+  EngineView,
   Home,
+  HomeController,
   HomeController3D,
   HomeFurnitureController,
+  HomeView,
   PlanController,
   RoomController,
   ViewFactory,
@@ -12,11 +15,19 @@ import type {
 } from "sweethome3dts/SweetHome3D";
 import type { UserPreferences } from "sweethome3dts/UserPreferences";
 import type { LengthUnitValue } from "sweethome3dts/LengthUnit";
+import { createUndoRedoController, type UndoRedoController } from "./undoRedo.js";
 
 // Shared by the five no-op views below (see ADR-0002): these selectable
 // types have no inspector, so displaying them does nothing.
 const NO_OP_DIALOG_VIEW: DialogView = {
   displayView(): void {},
+};
+
+// Shared by createFurnitureCatalogView/createFurnitureView (see ADR-0010's
+// sanity-check note): never displayed, only ever identity-compared against
+// HomeController's focusedView, which this element can never be.
+const NO_OP_ENGINE_VIEW: EngineView = {
+  getHTMLElement: () => document.createElement("div"),
 };
 
 /**
@@ -74,6 +85,8 @@ export class WebHome3DViewFactory implements ViewFactory {
     "com.eteks.sweethome3d.viewcontroller.ViewFactory",
   ];
 
+  #undoRedo: UndoRedoController | null = null;
+
   constructor(
     private readonly planContainerId: string,
     private readonly view3DContainerId: string,
@@ -81,6 +94,14 @@ export class WebHome3DViewFactory implements ViewFactory {
     private readonly openWallInspector: OpenWallInspector,
     private readonly openRoomInspector: OpenRoomInspector,
   ) {}
+
+  createFurnitureCatalogView(): EngineView {
+    return NO_OP_ENGINE_VIEW;
+  }
+
+  createFurnitureView(): EngineView {
+    return NO_OP_ENGINE_VIEW;
+  }
 
   createPlanView(
     home: Home,
@@ -154,5 +175,29 @@ export class WebHome3DViewFactory implements ViewFactory {
 
   createObserverCameraView(): DialogView {
     return NO_OP_DIALOG_VIEW;
+  }
+
+  /**
+   * Called once, lazily, the first time HomeController.getView() runs (see
+   * ADR-0010) — mountViewer.ts forces that eagerly right after construction
+   * so the very first drag/edit is already tracked, rather than only edits
+   * made after the first undo/redo keypress.
+   */
+  createHomeView(
+    _home: Home,
+    _preferences: unknown,
+    controller: HomeController,
+  ): HomeView {
+    const { homeView, undoRedo } = createUndoRedoController(controller);
+    this.#undoRedo = undoRedo;
+    return homeView;
+  }
+
+  /** Test/mount seam: only set once createHomeView() has run. */
+  getUndoRedo(): UndoRedoController {
+    if (!this.#undoRedo) {
+      throw new Error("WebHome3DViewFactory: getUndoRedo() called before createHomeView()");
+    }
+    return this.#undoRedo;
   }
 }
