@@ -101,12 +101,12 @@ export class SelectionStrip extends HTMLElement {
     this.#measurementEl = this.#require(".selection-strip__measurement");
     this.#chevronEl = this.#require(".selection-strip__chevron");
 
-    // Furniture only, for now (see issue #12) — wall/room have no inspector
-    // yet (#13/#14), so a tap on those is left a no-op rather than routing
-    // through modifySelectedItem() and crashing the same way double-tap does
-    // today for those two types.
+    // Furniture and wall have inspectors (#12, #13); room doesn't yet (#14),
+    // so a tap on a room is left a no-op rather than routing through
+    // modifySelectedItem() and crashing the same way double-tap does today
+    // for that type.
     this.#strip.addEventListener("click", () => {
-      if (this.#currentKind !== "furniture") return;
+      if (this.#currentKind !== "furniture" && this.#currentKind !== "wall") return;
       this.dispatchEvent(new CustomEvent("inspect", { bubbles: true }));
     });
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { HomeFurnitureController } from "sweethome3dts/SweetHome3D";
+import type { HomeFurnitureController, WallController } from "sweethome3dts/SweetHome3D";
 import type { UserPreferences } from "sweethome3dts/UserPreferences";
 import type { LengthUnitValue } from "sweethome3dts/LengthUnit";
 
@@ -13,7 +13,7 @@ vi.mock("sweethome3dts/HomeComponent3D", () => ({ HomeComponent3D: class {} }));
 const { WebHome3DViewFactory } = await import("./viewFactory.js");
 
 describe("WebHome3DViewFactory no-op dialog views", () => {
-  const factory = new WebHome3DViewFactory("home-plan", "home-3d-view", vi.fn());
+  const factory = new WebHome3DViewFactory("home-plan", "home-3d-view", vi.fn(), vi.fn());
 
   it.each([
     ["createPolylineView", () => factory.createPolylineView()],
@@ -34,6 +34,7 @@ describe("WebHome3DViewFactory createHomeFurnitureView", () => {
       "home-plan",
       "home-3d-view",
       openFurnitureInspector,
+      vi.fn(),
     );
     const controller = {} as HomeFurnitureController;
     const preferences = { getLengthUnit: () => ({}) as LengthUnitValue } as UserPreferences;
@@ -49,6 +50,7 @@ describe("WebHome3DViewFactory createHomeFurnitureView", () => {
       "home-plan",
       "home-3d-view",
       openFurnitureInspector,
+      vi.fn(),
     );
     const controller = {} as HomeFurnitureController;
     const lengthUnit = {} as LengthUnitValue;
@@ -58,5 +60,41 @@ describe("WebHome3DViewFactory createHomeFurnitureView", () => {
     view.displayView(null);
 
     expect(openFurnitureInspector).toHaveBeenCalledWith(controller, lengthUnit);
+  });
+});
+
+describe("WebHome3DViewFactory createWallView", () => {
+  it("doesn't call the open callback until the view is displayed", () => {
+    const openWallInspector = vi.fn();
+    const factory = new WebHome3DViewFactory(
+      "home-plan",
+      "home-3d-view",
+      vi.fn(),
+      openWallInspector,
+    );
+    const controller = {} as WallController;
+    const preferences = { getLengthUnit: () => ({}) as LengthUnitValue } as UserPreferences;
+
+    factory.createWallView(preferences, controller);
+
+    expect(openWallInspector).not.toHaveBeenCalled();
+  });
+
+  it("calls the open callback with the controller and active length unit on displayView()", () => {
+    const openWallInspector = vi.fn();
+    const factory = new WebHome3DViewFactory(
+      "home-plan",
+      "home-3d-view",
+      vi.fn(),
+      openWallInspector,
+    );
+    const controller = {} as WallController;
+    const lengthUnit = {} as LengthUnitValue;
+    const preferences = { getLengthUnit: () => lengthUnit } as UserPreferences;
+
+    const view = factory.createWallView(preferences, controller);
+    view.displayView(null);
+
+    expect(openWallInspector).toHaveBeenCalledWith(controller, lengthUnit);
   });
 });
