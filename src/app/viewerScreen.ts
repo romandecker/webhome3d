@@ -46,6 +46,11 @@ import {
   updateMeasurementCandidate,
   type MeasurementState,
 } from "../engine/measurementModel.ts";
+import {
+  buildLevelOptions,
+  findSelectedLevelIndex,
+  isLevelSwitcherVisible,
+} from "../engine/levelSwitcherModel.ts";
 
 type ViewMode = "2d" | "3d";
 
@@ -69,6 +74,7 @@ export class PlanViewerScreen extends HTMLElement {
   #wallInspector!: WallInspector;
   #roomInspector!: RoomInspector;
   #measureButton!: HTMLButtonElement;
+  #levelSelect!: HTMLSelectElement;
   #measurementOverlay!: MeasurementOverlay;
   #measurementBar!: MeasurementBar;
   #measurementState: MeasurementState = idleMeasurement();
@@ -153,6 +159,23 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer__camera.is-hidden {
           display: none;
         }
+        .viewer__level {
+          font-size: 12px;
+          padding: 4px 6px;
+          min-height: 28px;
+          min-width: 0;
+          max-width: 84px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          border: none;
+          border-radius: 4px;
+          background: #444;
+          color: #fff;
+        }
+        .viewer__level.is-hidden {
+          display: none;
+        }
         .viewer__plan,
         .viewer__3d {
           position: absolute;
@@ -193,6 +216,7 @@ export class PlanViewerScreen extends HTMLElement {
           <span class="viewer__scratch-indicator is-hidden">✎ Scratch edits — lost on reload</span>
           <button type="button" class="viewer__settings" title="Settings">⚙</button>
           <button type="button" class="viewer__measure" title="Measure">📏</button>
+          <select class="viewer__level is-hidden" title="Level"></select>
           <button type="button" class="viewer__camera is-hidden" title="Switch to Visitor view">Visitor</button>
           <button type="button" class="viewer__toggle">3D</button>
         </div>
@@ -223,6 +247,7 @@ export class PlanViewerScreen extends HTMLElement {
     this.#wallInspector = this.#require("wall-inspector");
     this.#roomInspector = this.#require("room-inspector");
     this.#measureButton = this.#require<HTMLButtonElement>(".viewer__measure");
+    this.#levelSelect = this.#require<HTMLSelectElement>(".viewer__level");
     this.#measurementOverlay = this.#require("measurement-overlay");
     this.#measurementBar = this.#require("measurement-bar");
 
@@ -258,6 +283,12 @@ export class PlanViewerScreen extends HTMLElement {
     this.#undoRedoControl.addEventListener("redo", () => {
       const undoRedo = this.#mounted?.undoRedo;
       if (undoRedo?.canRedo()) undoRedo.redo();
+    });
+    this.#levelSelect.addEventListener("change", () => {
+      const home = this.#home;
+      if (!home) return;
+      const level = home.getLevels()[Number(this.#levelSelect.value)];
+      if (level) home.setSelectedLevel(level);
     });
     this.#measureButton.addEventListener("click", () => {
       if (this.#measurementState.status === "idle") {
@@ -329,6 +360,7 @@ export class PlanViewerScreen extends HTMLElement {
         });
         this.#updateSelectionStrip(home.getSelectedItems());
         this.#updateStatusText();
+        this.#updateLevelSwitcher();
         this.#unsubscribeUndoRedo?.();
         this.#unsubscribeUndoRedo = this.#mounted.undoRedo.subscribe(() => {
           this.#updateScratchIndicator();
@@ -440,6 +472,28 @@ export class PlanViewerScreen extends HTMLElement {
       `Loaded "${home.getName() ?? this.#fileName}" — levels: ${levelCount}, ` +
       `rooms: ${home.getRooms().length}, walls: ${home.getWalls().length}, ` +
       `furniture: ${home.getFurniture().length}, floor area: ${totalArea}`;
+  }
+
+  /**
+   * Populates the toolbar's level dropdown from the loaded home (#7) — hidden
+   * entirely for single-level plans, per the acceptance criteria. Run once on
+   * load: nothing else in this app adds/removes/renames levels at runtime, so
+   * there's no listener keeping this in sync afterwards.
+   */
+  #updateLevelSwitcher(): void {
+    const home = this.#home;
+    if (!home) return;
+    const levels = home.getLevels();
+    this.#levelSelect.classList.toggle("is-hidden", !isLevelSwitcherVisible(levels));
+    this.#levelSelect.innerHTML = "";
+    for (const { index, name } of buildLevelOptions(levels)) {
+      const option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = name;
+      this.#levelSelect.appendChild(option);
+    }
+    const selectedIndex = findSelectedLevelIndex(levels, home.getSelectedLevel());
+    if (selectedIndex >= 0) this.#levelSelect.value = String(selectedIndex);
   }
 
   /**
