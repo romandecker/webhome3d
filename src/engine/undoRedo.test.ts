@@ -111,6 +111,54 @@ describe("createUndoRedoController", () => {
     expect(undoRedo.isClean()).toBe(false);
     expect(listener).toHaveBeenCalledOnce();
   });
+
+  it("markClean() clears isClean() without touching canUndo/canRedo (docs/adr/0012's new baseline)", () => {
+    let capturedListener: UndoableEditListener | undefined;
+    const controller = mockController({
+      getUndoableEditSupport: () => ({
+        addUndoableEditListener: (listener) => {
+          capturedListener = listener;
+        },
+      }),
+    });
+    const { undoRedo } = createUndoRedoController(controller);
+
+    capturedListener?.undoableEditHappened(undefined);
+    expect(undoRedo.isClean()).toBe(false);
+
+    undoRedo.markClean();
+
+    expect(undoRedo.isClean()).toBe(true);
+    expect(undoRedo.canUndo()).toBe(true);
+  });
+
+  it("markClean() notifies subscribers", () => {
+    const { undoRedo } = createUndoRedoController(mockController());
+    const listener = vi.fn();
+    undoRedo.subscribe(listener);
+
+    undoRedo.markClean();
+
+    expect(listener).toHaveBeenCalledOnce();
+  });
+
+  it("a further edit after markClean() marks it dirty again", () => {
+    let capturedListener: UndoableEditListener | undefined;
+    const controller = mockController({
+      getUndoableEditSupport: () => ({
+        addUndoableEditListener: (listener) => {
+          capturedListener = listener;
+        },
+      }),
+    });
+    const { undoRedo } = createUndoRedoController(controller);
+
+    capturedListener?.undoableEditHappened(undefined);
+    undoRedo.markClean();
+    capturedListener?.undoableEditHappened(undefined);
+
+    expect(undoRedo.isClean()).toBe(false);
+  });
 });
 
 describe("isUndoShortcut", () => {

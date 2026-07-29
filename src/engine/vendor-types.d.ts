@@ -449,9 +449,15 @@ declare module "sweethome3dts/HomeRecorder/HomeRecorder" {
     progression?: (part: unknown, info: string, percentage: number) => void;
   }
 
+  export interface HomeSaveObserver {
+    homeSaved: (home: Home, data: Blob) => void;
+    homeError?: (status: unknown, error: unknown) => void;
+  }
+
   export class HomeRecorder {
     constructor(configuration?: Record<string, unknown>);
     readHome(url: string, observer: HomeLoadObserver): void;
+    writeHome(home: Home, homeName: string, observer: HomeSaveObserver): { abort: () => void };
   }
 }
 

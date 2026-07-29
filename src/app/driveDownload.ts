@@ -11,6 +11,25 @@ export class DriveFileNotFoundError extends Error {
 }
 
 /**
+ * Shared status-check for every plain-fetch call against the Drive REST API
+ * (download, metadata, upload) — a 404/403 always means "this file is gone
+ * or we lost access to it" (see DriveFileNotFoundError), anything else
+ * non-ok is a generic failure labelled with the caller's own operation name.
+ */
+export function assertOkDriveResponse(
+  response: Response,
+  fileId: string,
+  operation: string,
+): void {
+  if (response.status === 404 || response.status === 403) {
+    throw new DriveFileNotFoundError(fileId);
+  }
+  if (!response.ok) {
+    throw new Error(`Drive ${operation} failed: ${response.status} ${response.statusText}`);
+  }
+}
+
+/**
  * Downloads a Drive file's raw bytes via `files.get?alt=media`. See
  * driveAuth.ts for how `accessToken` is obtained.
  */
@@ -23,11 +42,6 @@ export async function downloadDriveFile(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
 
-  if (response.status === 404 || response.status === 403) {
-    throw new DriveFileNotFoundError(fileId);
-  }
-  if (!response.ok) {
-    throw new Error(`Drive download failed: ${response.status} ${response.statusText}`);
-  }
+  assertOkDriveResponse(response, fileId, "download");
   return response.blob();
 }

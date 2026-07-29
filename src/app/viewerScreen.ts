@@ -1,5 +1,8 @@
 import type { DriveProvenance } from "./driveProvenance.ts";
+import { getAccessToken } from "./driveAuth.ts";
+import { uploadDriveFile } from "./driveUpload.ts";
 import { loadHomeFromUrl } from "../engine/loadHome.ts";
+import { writeHomeToBlob } from "../engine/homeSerializer.ts";
 import { mountViewer, applyUnit, type MountedViewer } from "../engine/mountViewer.ts";
 import { formatTotalFloorArea } from "../engine/dimensions.ts";
 import { setBackgroundImageDisplaySettings } from "../engine/backgroundImageOverride.ts";
@@ -80,6 +83,8 @@ export class PlanViewerScreen extends HTMLElement {
   #measurementBar!: MeasurementBar;
   #measurementState: MeasurementState = idleMeasurement();
   #measurementRafId: number | null = null;
+  #saveButton!: HTMLButtonElement;
+  #saveErrorEl!: HTMLElement;
   #mode: ViewMode = "2d";
   #objectUrl: string | null = null;
   #settings: AppSettings = loadSettings();
@@ -87,6 +92,7 @@ export class PlanViewerScreen extends HTMLElement {
   #home: Home | null = null;
   #fileName = "";
   #driveProvenance: DriveProvenance | null = null;
+  #saving = false;
   #selectedItems: readonly Selectable[] = [];
   #unsubscribeUndoRedo: (() => void) | null = null;
   // navigator.platform is deprecated but still the most direct Mac signal;
@@ -178,6 +184,15 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer__level.is-hidden {
           display: none;
         }
+        .viewer__save.is-hidden {
+          display: none;
+        }
+        .viewer__save-error {
+          color: #ff6b6b;
+        }
+        .viewer__save-error:empty {
+          display: none;
+        }
         .viewer__plan,
         .viewer__3d {
           position: absolute;
@@ -216,6 +231,8 @@ export class PlanViewerScreen extends HTMLElement {
           <button type="button" class="viewer__back">← Files</button>
           <div class="viewer__status">loading…</div>
           <span class="viewer__scratch-indicator is-hidden">✎ Scratch edits — lost on reload</span>
+          <span class="viewer__save-error"></span>
+          <button type="button" class="viewer__save is-hidden" disabled>Save</button>
           <button type="button" class="viewer__settings" title="Settings">⚙</button>
           <button type="button" class="viewer__measure" title="Measure">📏</button>
           <select class="viewer__level is-hidden" title="Level"></select>
@@ -252,6 +269,8 @@ export class PlanViewerScreen extends HTMLElement {
     this.#levelSelect = this.#require<HTMLSelectElement>(".viewer__level");
     this.#measurementOverlay = this.#require("measurement-overlay");
     this.#measurementBar = this.#require("measurement-bar");
+    this.#saveButton = this.#require<HTMLButtonElement>(".viewer__save");
+    this.#saveErrorEl = this.#require(".viewer__save-error");
 
     this.#require(".viewer__back").addEventListener("click", () => {
       history.back();
@@ -311,6 +330,9 @@ export class PlanViewerScreen extends HTMLElement {
     this.#measurementBar.addEventListener("measure-again", () => {
       this.#advanceMeasurement(measureAgain(this.#measurementState));
     });
+    this.#saveButton.addEventListener("click", () => {
+      void this.#handleSave();
+    });
     // Attached to window, not `this`: the vendored PlanComponent's container
     // is never actually DOM-focusable (see PlanComponent.js — it calls
     // .focus() on touch/mouse press, but never sets a tabindex, so that call
@@ -334,13 +356,13 @@ export class PlanViewerScreen extends HTMLElement {
   /**
    * `driveProvenance` is threaded through from the picker (see
    * driveProvenance.ts) and held for the life of this viewer session — it's
-   * `null` for a plan opened via the local file picker. Not consumed here
-   * yet; the Save button (docs/adr/0012) will read it via
-   * `get driveProvenance()` to decide whether to render at all.
+   * `null` for a plan opened via the local file picker, in which case the
+   * Save button never renders (docs/adr/0011).
    */
   loadFile(file: File, driveProvenance: DriveProvenance | null = null): void {
     this.#fileName = file.name;
     this.#driveProvenance = driveProvenance;
+    this.#updateSaveButton();
     const url = URL.createObjectURL(file);
     this.#objectUrl = url;
 
@@ -521,6 +543,52 @@ export class PlanViewerScreen extends HTMLElement {
   #updateScratchIndicator(): void {
     const isClean = this.#mounted?.undoRedo.isClean() ?? true;
     this.#scratchIndicatorEl.classList.toggle("is-hidden", isClean);
+    this.#updateSaveButton();
+  }
+
+  /**
+   * Renders only for Drive-provenance plans (docs/adr/0011), and stays
+   * disabled until the modified indicator is active, per docs/adr/0012 —
+   * plus while a save is already in flight, so a second tap can't race the
+   * first.
+   */
+  #updateSaveButton(): void {
+    const hasProvenance = this.#driveProvenance !== null;
+    this.#saveButton.classList.toggle("is-hidden", !hasProvenance);
+    const isClean = this.#mounted?.undoRedo.isClean() ?? true;
+    this.#saveButton.disabled = !hasProvenance || isClean || this.#saving;
+  }
+
+  /**
+   * Tapping Save is itself the deliberate action — no confirmation dialog
+   * (docs/adr/0012). The access token is requested synchronously from this
+   * handler (a real user gesture), matching driveAuth.ts's requirement. A
+   * failed upload leaves in-memory edits untouched — nothing here mutates
+   * `home` — so the user can just retry.
+   */
+  async #handleSave(): Promise<void> {
+    const provenance = this.#driveProvenance;
+    const home = this.#home;
+    const mounted = this.#mounted;
+    if (!provenance || !home || !mounted || this.#saving) return;
+
+    this.#saving = true;
+    this.#saveErrorEl.textContent = "";
+    this.#updateSaveButton();
+    try {
+      const accessToken = await getAccessToken();
+      const blob = await writeHomeToBlob(home, provenance.name);
+      await uploadDriveFile(provenance.id, blob, accessToken);
+      mounted.undoRedo.markClean();
+      this.#updateScratchIndicator();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.#saveErrorEl.textContent = `Save failed: ${message}`;
+      console.error(error);
+    } finally {
+      this.#saving = false;
+      this.#updateSaveButton();
+    }
   }
 
   /** Feeds the floating touch control (#22) from the same state the keyboard shortcut reads. */

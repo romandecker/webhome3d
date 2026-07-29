@@ -10,15 +10,19 @@ import { HomeView, type HomeController } from "sweethome3dts/SweetHome3D";
 export interface UndoRedoController {
   canUndo(): boolean;
   canRedo(): boolean;
-  // True once every edit has been undone back to the plan's originally
-  // loaded state. Our own UndoableEditSupport listener marks UNDO enabled on
-  // every new edit; HomeController.undo() clears it once it unwinds the
-  // stack to empty (via setEnabled(UNDO, false) once undoManager.canUndo()
-  // is false), so "no more undo left" and "back at the loaded state" are the
-  // same event — see docs/adr/0001.
+  // True once the plan is back at its "clean baseline" — originally the
+  // plan's loaded state (see docs/adr/0001), and since docs/adr/0012, also
+  // whatever state markClean() was last called at (a successful Drive
+  // save). Every new edit sets this false; unwinding the real undo stack
+  // all the way back to the load (setEnabled(UNDO, false)) also clears it,
+  // matching pre-#31 behavior. Undoing past a saved baseline back toward the
+  // original load is not specially detected — out of scope for the "happy
+  // path" save this indicator was extended for.
   isClean(): boolean;
   undo(): void;
   redo(): void;
+  /** Marks the current state as the new clean baseline — called after a successful Drive save (docs/adr/0012). */
+  markClean(): void;
   subscribe(listener: () => void): () => void;
 }
 
@@ -34,6 +38,10 @@ export function createUndoRedoController(controller: HomeController): {
 } {
   let canUndoFlag = false;
   let canRedoFlag = false;
+  // Baseline-relative dirtiness (see UndoRedoController.isClean): tracked
+  // separately from canUndoFlag so markClean() can clear it without
+  // pretending the real undo stack is empty.
+  let dirty = false;
   const listeners = new Set<() => void>();
   const notify = (): void => {
     for (const listener of listeners) listener();
@@ -45,6 +53,7 @@ export function createUndoRedoController(controller: HomeController): {
     setEnabled(actionType, enabled) {
       if (actionType === HomeView.ActionType.UNDO) {
         canUndoFlag = enabled;
+        dirty = enabled;
       } else if (actionType === HomeView.ActionType.REDO) {
         canRedoFlag = enabled;
       } else {
@@ -113,6 +122,7 @@ export function createUndoRedoController(controller: HomeController): {
     undoableEditHappened: () => {
       canUndoFlag = true;
       canRedoFlag = false;
+      dirty = true;
       notify();
     },
   });
@@ -120,9 +130,13 @@ export function createUndoRedoController(controller: HomeController): {
   const undoRedo: UndoRedoController = {
     canUndo: () => canUndoFlag,
     canRedo: () => canRedoFlag,
-    isClean: () => !canUndoFlag,
+    isClean: () => !dirty,
     undo: () => controller.undo(),
     redo: () => controller.redo(),
+    markClean: () => {
+      dirty = false;
+      notify();
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

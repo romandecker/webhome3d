@@ -1,4 +1,4 @@
-import { DriveFileNotFoundError } from "./driveDownload.ts";
+import { assertOkDriveResponse } from "./driveDownload.ts";
 import type { DriveProvenance } from "./driveProvenance.ts";
 
 /**
@@ -20,11 +20,6 @@ export async function getDriveFileMetadata(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
 
-  if (response.status === 404 || response.status === 403) {
-    throw new DriveFileNotFoundError(fileId);
-  }
-  if (!response.ok) {
-    throw new Error(`Drive metadata fetch failed: ${response.status} ${response.statusText}`);
-  }
+  assertOkDriveResponse(response, fileId, "metadata fetch");
   return response.json() as Promise<DriveProvenance>;
 }
