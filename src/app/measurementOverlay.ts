@@ -45,8 +45,7 @@ export class MeasurementOverlay extends HTMLElement {
   #controlsEl!: HTMLElement;
   #confirmButton!: HTMLButtonElement;
   #cancelButton!: HTMLButtonElement;
-  #snapCheckbox!: HTMLInputElement;
-  #snapToggleEl!: HTMLElement;
+  #snapToggleButton!: HTMLButtonElement;
 
   connectedCallback(): void {
     this.innerHTML = `
@@ -103,6 +102,9 @@ export class MeasurementOverlay extends HTMLElement {
           transform: translate(-50%, -50%);
           width: 20px;
           height: 20px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
           color: #ff9800;
           font-size: 20px;
           line-height: 1;
@@ -143,6 +145,7 @@ export class MeasurementOverlay extends HTMLElement {
           padding: 8px 16px;
           border: none;
           border-radius: 4px;
+          background: #444;
           color: #fff;
         }
         .measurement-overlay__confirm {
@@ -151,17 +154,12 @@ export class MeasurementOverlay extends HTMLElement {
         .measurement-overlay__cancel {
           background: #555;
         }
-        .measurement-overlay__snap-toggle {
-          display: flex;
-          align-items: center;
-          gap: 4px;
-          font-size: 13px;
-          background: #222;
-          padding: 8px 12px;
-          border-radius: 4px;
-        }
-        .measurement-overlay__snap-toggle.is-hidden {
-          display: none;
+        /* Same on/off convention as the toolbar's own .is-active (see
+           viewerScreen.ts) — orange-on-black when engaged, so a toggle looks
+           the same whether it lives in the toolbar or a tool's own controls. */
+        .measurement-overlay__snap-toggle.is-active {
+          background: #ff9800;
+          color: #000;
         }
       </style>
       <div class="measurement-overlay is-hidden">
@@ -174,10 +172,7 @@ export class MeasurementOverlay extends HTMLElement {
         <div class="measurement-overlay__pin is-hidden">✕</div>
         <div class="measurement-overlay__label is-hidden"></div>
         <div class="measurement-overlay__controls is-hidden">
-          <label class="measurement-overlay__snap-toggle">
-            <input type="checkbox" class="measurement-overlay__snap-checkbox" />
-            Snap
-          </label>
+          <button type="button" class="measurement-overlay__snap-toggle">Snap</button>
           <button type="button" class="measurement-overlay__confirm">Confirm</button>
           <button type="button" class="measurement-overlay__cancel">Cancel</button>
         </div>
@@ -193,8 +188,7 @@ export class MeasurementOverlay extends HTMLElement {
     this.#controlsEl = this.#require(".measurement-overlay__controls");
     this.#confirmButton = this.#require(".measurement-overlay__confirm");
     this.#cancelButton = this.#require(".measurement-overlay__cancel");
-    this.#snapCheckbox = this.#require(".measurement-overlay__snap-checkbox");
-    this.#snapToggleEl = this.#require(".measurement-overlay__snap-toggle");
+    this.#snapToggleButton = this.#require(".measurement-overlay__snap-toggle");
 
     this.#confirmButton.addEventListener("click", () => {
       this.dispatchEvent(new CustomEvent("confirm", { bubbles: true }));
@@ -202,7 +196,7 @@ export class MeasurementOverlay extends HTMLElement {
     this.#cancelButton.addEventListener("click", () => {
       this.dispatchEvent(new CustomEvent("cancel", { bubbles: true }));
     });
-    this.#snapCheckbox.addEventListener("change", () => {
+    this.#snapToggleButton.addEventListener("click", () => {
       this.dispatchEvent(new CustomEvent("toggle-snap", { bubbles: true }));
     });
   }
@@ -229,8 +223,7 @@ export class MeasurementOverlay extends HTMLElement {
           ? `Pan to the end point, then Confirm${liveDistanceText ? ` — ${liveDistanceText}` : ""}`
           : "";
 
-    this.#snapToggleEl.classList.toggle("is-hidden", placing === null);
-    this.#snapCheckbox.checked = snapEnabled ?? false;
+    this.#snapToggleButton.classList.toggle("is-active", snapEnabled ?? false);
 
     this.#candidateMarkerEl.classList.toggle("is-hidden", candidatePx === null);
     if (candidatePx) {
