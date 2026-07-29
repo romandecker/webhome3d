@@ -127,10 +127,20 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer__bar button {
           font-size: 12px;
           padding: 4px 8px;
+          min-width: 32px;
+          min-height: 28px;
+          border: none;
+          border-radius: 4px;
+          background: #444;
+          color: #fff;
+          line-height: 1;
         }
         .viewer__bar button.is-active {
           background: #ff9800;
           color: #000;
+        }
+        .viewer__bar button:disabled {
+          opacity: 0.4;
         }
         .viewer__scratch-indicator {
           font-style: italic;
