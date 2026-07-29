@@ -11,6 +11,7 @@ import type { PlanComponent } from "sweethome3dts/PlanComponent";
 import {
   WebHome3DViewFactory,
   type OpenFurnitureInspector,
+  type OpenRoomInspector,
   type OpenWallInspector,
 } from "./viewFactory.js";
 import {
@@ -47,6 +48,7 @@ export function mountViewer(
   settings: InitialViewerSettings,
   openFurnitureInspector: OpenFurnitureInspector,
   openWallInspector: OpenWallInspector,
+  openRoomInspector: OpenRoomInspector,
 ): MountedViewer {
   const preferences = new DefaultUserPreferences();
   applyUnit(preferences, settings.unit);
@@ -57,6 +59,7 @@ export function mountViewer(
     view3DContainerId,
     openFurnitureInspector,
     openWallInspector,
+    openRoomInspector,
   );
   const controller = new HomeController(
     home,

@@ -115,14 +115,42 @@ export interface RoomDimensions {
   kind: "room";
   name: string | null;
   areaCm2: number;
+  /** Derived from the room's point list (the engine exposes no perimeter accessor) — see issue #14. */
+  perimeterCm: number;
+  /** From the engine's own bounds accessors, not recomputed from the point list. */
+  boundingWidthCm: number;
+  boundingDepthCm: number;
+  pointCount: number;
 }
 
 export function getRoomDimensions(room: Room): RoomDimensions {
+  const [minX, minY] = room.getBoundsMinimumCoordinates();
+  const [maxX, maxY] = room.getBoundsMaximumCoordinates();
   return {
     kind: "room",
     name: room.getName(),
     areaCm2: room.getArea(),
+    perimeterCm: perimeterOfPoints(room.getPoints()),
+    boundingWidthCm: maxX - minX,
+    boundingDepthCm: maxY - minY,
+    pointCount: room.getPointCount(),
   };
+}
+
+/**
+ * Sums consecutive edges of a closed polygon, wrapping back from the last
+ * point to the first. Collinear points along a straight edge don't change
+ * the result — the distances either side of a collinear point sum to the
+ * same as the single edge they'd otherwise form.
+ */
+function perimeterOfPoints(points: readonly (readonly [number, number])[]): number {
+  let total = 0;
+  for (let i = 0; i < points.length; i++) {
+    const [x1, y1] = points[i]!;
+    const [x2, y2] = points[(i + 1) % points.length]!;
+    total += measureDistanceCm(x1, y1, x2, y2);
+  }
+  return total;
 }
 
 /** The room's name where it has one, its type otherwise (unnamed room). */
