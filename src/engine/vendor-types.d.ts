@@ -148,6 +148,7 @@ declare module "sweethome3dts/SweetHome3D" {
     getName(): string | null;
     getBackgroundImage(): BackgroundImage | null;
     getSelectedItems(): Selectable[];
+    setSelectedItems(items: Selectable[]): void;
     addSelectionListener(listener: SelectionListener): void;
   }
 
@@ -497,8 +498,17 @@ declare module "sweethome3dts/PlanComponent" {
     repaint(): void;
     moveView(dx: number, dy: number): void;
     convertPixelToLength(pixel: number): number;
+    // Absolute point conversion (unlike convertPixelToLength's relative
+    // delta): x/y are canvas-relative pixels, i.e. clientX/clientY minus the
+    // canvas's own getBoundingClientRect() offset (see PlanComponent.js's own
+    // mouse/touch handlers, which compute canvasX/canvasY the same way).
     convertXPixelToModel(x: number): number;
     convertYPixelToModel(y: number): number;
+    // Inverse of the above — used both to reproject already-confirmed
+    // measurement points back to canvas-relative pixels every animation
+    // frame (so a completed measurement's drawn line keeps tracking further
+    // pan/zoom, see measurementModel.ts) and by attachPinchZoomFix's own
+    // gesture math in mountViewer.ts.
     convertXModelToPixel(x: number): number;
     convertYModelToPixel(y: number): number;
     // Hides the vendor's own long-touch ("hold to simulate Shift") visual

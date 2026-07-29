@@ -16,7 +16,12 @@ import type { WallInspector } from "./wallInspector.ts";
 import "./wallInspector.ts";
 import type { RoomInspector } from "./roomInspector.ts";
 import "./roomInspector.ts";
+import type { MeasurementOverlay } from "./measurementOverlay.ts";
+import "./measurementOverlay.ts";
+import type { MeasurementBar } from "./measurementBar.ts";
+import "./measurementBar.ts";
 import {
+  PlanController,
   Room,
   Wall,
   type Home,
@@ -26,6 +31,18 @@ import {
   type WallController,
 } from "sweethome3dts/SweetHome3D";
 import type { LengthUnitValue } from "sweethome3dts/LengthUnit";
+import {
+  cancelMeasurement,
+  confirmMeasurementPoint,
+  exitMeasurement,
+  formatMeasurementFinalDistance,
+  formatMeasurementLiveDistance,
+  idleMeasurement,
+  measureAgain,
+  startMeasurement,
+  updateMeasurementCandidate,
+  type MeasurementState,
+} from "../engine/measurementModel.ts";
 
 type ViewMode = "2d" | "3d";
 
@@ -47,6 +64,11 @@ export class PlanViewerScreen extends HTMLElement {
   #furnitureInspector!: FurnitureInspector;
   #wallInspector!: WallInspector;
   #roomInspector!: RoomInspector;
+  #measureButton!: HTMLButtonElement;
+  #measurementOverlay!: MeasurementOverlay;
+  #measurementBar!: MeasurementBar;
+  #measurementState: MeasurementState = idleMeasurement();
+  #measurementRafId: number | null = null;
   #mode: ViewMode = "2d";
   #objectUrl: string | null = null;
   #settings: AppSettings = loadSettings();
@@ -103,6 +125,10 @@ export class PlanViewerScreen extends HTMLElement {
           font-size: 12px;
           padding: 4px 8px;
         }
+        .viewer__bar button.is-active {
+          background: #ff9800;
+          color: #000;
+        }
         .viewer__scratch-indicator {
           font-style: italic;
           opacity: 0.8;
@@ -129,7 +155,9 @@ export class PlanViewerScreen extends HTMLElement {
           touch-action: none;
         }
         .viewer__plan.has-selection-strip,
-        .viewer__3d.has-selection-strip {
+        .viewer__3d.has-selection-strip,
+        .viewer__plan.has-measurement-bar,
+        .viewer__3d.has-measurement-bar {
           height: calc(100% - 32px - ${SELECTION_STRIP_HEIGHT_PX}px);
         }
         .viewer__plan.is-hidden,
@@ -147,11 +175,14 @@ export class PlanViewerScreen extends HTMLElement {
           <div class="viewer__status">loading…</div>
           <span class="viewer__scratch-indicator is-hidden">✎ Scratch edits — lost on reload</span>
           <button type="button" class="viewer__settings" title="Settings">⚙</button>
+          <button type="button" class="viewer__measure" title="Measure">📏</button>
           <button type="button" class="viewer__toggle">3D</button>
         </div>
         <div id="home-plan" class="viewer__plan"></div>
         <canvas id="home-3d-view" class="viewer__3d is-hidden" tabindex="1"></canvas>
+        <measurement-overlay></measurement-overlay>
         <selection-strip></selection-strip>
+        <measurement-bar></measurement-bar>
         <undo-redo-control></undo-redo-control>
       </div>
       <settings-dialog></settings-dialog>
@@ -172,6 +203,9 @@ export class PlanViewerScreen extends HTMLElement {
     this.#furnitureInspector = this.#require("furniture-inspector");
     this.#wallInspector = this.#require("wall-inspector");
     this.#roomInspector = this.#require("room-inspector");
+    this.#measureButton = this.#require<HTMLButtonElement>(".viewer__measure");
+    this.#measurementOverlay = this.#require("measurement-overlay");
+    this.#measurementBar = this.#require("measurement-bar");
 
     this.#require(".viewer__back").addEventListener("click", () => {
       history.back();
@@ -195,6 +229,22 @@ export class PlanViewerScreen extends HTMLElement {
       const undoRedo = this.#mounted?.undoRedo;
       if (undoRedo?.canRedo()) undoRedo.redo();
     });
+    this.#measureButton.addEventListener("click", () => {
+      if (this.#measurementState.status === "idle") {
+        this.#enterMeasurementMode();
+      } else {
+        this.#exitMeasurementMode();
+      }
+    });
+    this.#measurementOverlay.addEventListener("confirm", () => {
+      this.#advanceMeasurement(confirmMeasurementPoint(this.#measurementState));
+    });
+    this.#measurementOverlay.addEventListener("cancel", () => {
+      this.#advanceMeasurement(cancelMeasurement(this.#measurementState));
+    });
+    this.#measurementBar.addEventListener("measure-again", () => {
+      this.#advanceMeasurement(measureAgain(this.#measurementState));
+    });
     // Attached to window, not `this`: the vendored PlanComponent's container
     // is never actually DOM-focusable (see PlanComponent.js — it calls
     // .focus() on touch/mouse press, but never sets a tabindex, so that call
@@ -211,6 +261,7 @@ export class PlanViewerScreen extends HTMLElement {
   disconnectedCallback(): void {
     window.removeEventListener("keydown", this.#handleKeydown);
     this.#unsubscribeUndoRedo?.();
+    this.#stopMeasurementLoop();
     if (this.#objectUrl) URL.revokeObjectURL(this.#objectUrl);
   }
 
@@ -337,7 +388,7 @@ export class PlanViewerScreen extends HTMLElement {
     const visibilityChanged = this.#selectionStrip.update(items, this.#settings.unit);
     this.#planEl.classList.toggle("has-selection-strip", items.length > 0);
     this.#view3DEl.classList.toggle("has-selection-strip", items.length > 0);
-    this.#undoRedoControl.setHasSelectionStrip(items.length > 0);
+    this.#undoRedoControl.setHasBottomBar(items.length > 0);
     if (visibilityChanged) {
       // Same reasoning as #setMode: a CSS height change alone doesn't
       // trigger PlanComponent's canvas resize, only a window "resize" event
@@ -386,6 +437,144 @@ export class PlanViewerScreen extends HTMLElement {
     // display:none -> visible toggle alone leaves a just-shown view's canvas
     // stuck at the zero size it had while hidden.
     window.dispatchEvent(new Event("resize"));
+  }
+
+  /**
+   * Entering Measurement mode (#26): clears selection (hides the selection
+   * strip via the same reactive listener normal deselection uses), forces
+   * PANNING so normal object selection/dragging is unreachable for the whole
+   * session, disables the 2D/3D toggle, and forces the 2D view — the pin's
+   * screen-to-world conversion only makes sense against the plan view.
+   */
+  #enterMeasurementMode(): void {
+    const mounted = this.#mounted;
+    if (!mounted || this.#measurementState.status !== "idle") return;
+
+    mounted.home.setSelectedItems([]);
+    mounted.controller.getPlanController().setMode(PlanController.Mode.PANNING_$LI$());
+    this.#toggleButton.disabled = true;
+    this.#measureButton.classList.add("is-active");
+    this.#measureButton.title = "Exit measurement";
+    if (this.#mode !== "2d") this.#setMode("2d");
+
+    this.#measurementOverlay.setActive(true);
+    this.#measurementState = startMeasurement();
+    this.#startMeasurementLoop();
+  }
+
+  /**
+   * Reverts everything #enterMeasurementMode changed, discarding whatever
+   * measurement was in progress or completed — reached both from the
+   * toolbar toggle and from the overlay's own Cancel control (see
+   * measurementModel.ts's cancel/exit transitions, which both resolve to the
+   * idle state this method is keyed off of).
+   */
+  #exitMeasurementMode(): void {
+    if (this.#measurementState.status === "idle") return;
+
+    this.#stopMeasurementLoop();
+    this.#measurementState = exitMeasurement();
+    this.#mounted?.controller.getPlanController().setMode(PlanController.Mode.SELECTION_$LI$());
+    this.#toggleButton.disabled = false;
+    this.#measureButton.classList.remove("is-active");
+    this.#measureButton.title = "Measure";
+
+    this.#measurementOverlay.setActive(false);
+    this.#setMeasurementBar(null);
+    this.#undoRedoControl.setHasBottomBar(this.#selectedItems.length > 0);
+  }
+
+  /** Confirm/measure-again transitions: update the model, then the bar/overlay chrome that isn't per-frame. */
+  #advanceMeasurement(next: MeasurementState): void {
+    if (next.status === "idle") {
+      this.#exitMeasurementMode();
+      return;
+    }
+
+    this.#measurementState = next;
+    const distanceText =
+      next.status === "complete" ? formatMeasurementFinalDistance(next, this.#settings.unit) : null;
+    this.#setMeasurementBar(distanceText);
+    this.#undoRedoControl.setHasBottomBar(distanceText !== null);
+  }
+
+  /**
+   * Shows/hides the completed-measurement bar and shrinks the plan/3D
+   * containers to match (mirroring #updateSelectionStrip's own
+   * has-selection-strip dance) — shared by both places a measurement can
+   * stop being "complete": exiting the mode entirely, or measuring again.
+   */
+  #setMeasurementBar(distanceText: string | null): void {
+    this.#measurementBar.update(distanceText);
+    this.#measurementOverlay.setHasBar(distanceText !== null);
+    this.#planEl.classList.toggle("has-measurement-bar", distanceText !== null);
+    this.#view3DEl.classList.toggle("has-measurement-bar", distanceText !== null);
+    // Same reasoning as #updateSelectionStrip: a CSS height change alone
+    // doesn't trigger PlanComponent's canvas resize, only a window "resize"
+    // event does.
+    window.dispatchEvent(new Event("resize"));
+  }
+
+  #startMeasurementLoop(): void {
+    const tick = () => {
+      this.#measurementTick();
+      this.#measurementRafId = requestAnimationFrame(tick);
+    };
+    this.#measurementRafId = requestAnimationFrame(tick);
+  }
+
+  #stopMeasurementLoop(): void {
+    if (this.#measurementRafId !== null) {
+      cancelAnimationFrame(this.#measurementRafId);
+      this.#measurementRafId = null;
+    }
+  }
+
+  /**
+   * Runs every frame while Measurement mode is active: re-reads the world
+   * point under the fixed screen-center pin (no snapping — see issue #26)
+   * and reprojects already-confirmed points back to pixels, so the drawn
+   * line keeps tracking further panning/zooming even after completion.
+   */
+  #measurementTick(): void {
+    const mounted = this.#mounted;
+    const state = this.#measurementState;
+    if (!mounted || state.status === "idle") return;
+
+    const rect = this.#planEl.getBoundingClientRect();
+    const centerX = rect.width / 2;
+    const centerY = rect.height / 2;
+    const worldX = mounted.planView.convertXPixelToModel(centerX);
+    const worldY = mounted.planView.convertYPixelToModel(centerY);
+
+    if (state.status === "placing-start" || state.status === "placing-end") {
+      this.#measurementState = updateMeasurementCandidate(state, { x: worldX, y: worldY });
+    }
+
+    const current = this.#measurementState;
+    const startPx =
+      current.status === "placing-end" || current.status === "complete"
+        ? {
+            x: mounted.planView.convertXModelToPixel(current.start.x),
+            y: mounted.planView.convertYModelToPixel(current.start.y),
+          }
+        : null;
+    const endPx =
+      current.status === "complete"
+        ? {
+            x: mounted.planView.convertXModelToPixel(current.end.x),
+            y: mounted.planView.convertYModelToPixel(current.end.y),
+          }
+        : null;
+    const placing =
+      current.status === "placing-start" ? "start" : current.status === "placing-end" ? "end" : null;
+
+    this.#measurementOverlay.render({
+      placing,
+      liveDistanceText: formatMeasurementLiveDistance(current, this.#settings.unit),
+      startPx,
+      endPx,
+    });
   }
 
   /** Test seam: exposes the mounted engine objects without a window global. */

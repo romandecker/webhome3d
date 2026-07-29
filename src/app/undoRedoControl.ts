@@ -26,9 +26,10 @@ export class UndoRedoControl extends HTMLElement {
           display: flex;
           gap: 6px;
         }
-        /* Clears the bottom-pinned selection strip (#11) when it's showing —
-           mirrors viewerScreen.ts's own has-selection-strip height bump. */
-        .undo-redo.has-selection-strip {
+        /* Clears the bottom-pinned selection strip (#11) or measurement bar
+           (#26) when either is showing — mirrors viewerScreen.ts's own
+           has-selection-strip/has-measurement-bar height bump. */
+        .undo-redo.has-bottom-bar {
           bottom: calc(${SELECTION_STRIP_HEIGHT_PX}px + 12px + env(safe-area-inset-bottom, 0px));
         }
         .undo-redo.is-hidden {
@@ -73,8 +74,9 @@ export class UndoRedoControl extends HTMLElement {
     this.#redoButton.disabled = !canRedo;
   }
 
-  setHasSelectionStrip(hasSelectionStrip: boolean): void {
-    this.#rootEl.classList.toggle("has-selection-strip", hasSelectionStrip);
+  /** True when the selection strip or the measurement bar (#26) occupies the bottom 48px. */
+  setHasBottomBar(hasBottomBar: boolean): void {
+    this.#rootEl.classList.toggle("has-bottom-bar", hasBottomBar);
   }
 
   #require<T extends Element>(selector: string): T {
