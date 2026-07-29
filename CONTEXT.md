@@ -35,3 +35,11 @@ A modification to the in-memory plan that is deliberately never saved —
 discarded on reload or on leaving the viewer. See
 [ADR-0001](./docs/adr/0001-scratch-edits-are-ephemeral.md).
 _Avoid_: Unsaved change, draft, pending edit
+
+**Measurement**:
+A transient, point-to-point distance overlay on the 2D plan: the user places
+a start and an end point, and sees the distance between them. It is never
+written to the plan model — starting a new one or leaving Measurement mode
+discards it entirely.
+_Avoid_: Dimension line (a real, persisted plan object — see the neutralised
+types in ADR-0002), ruler, measure tool
