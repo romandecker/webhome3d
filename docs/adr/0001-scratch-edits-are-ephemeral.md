@@ -30,7 +30,11 @@ Consequences:
   local file.** The object inspector confirms with **Apply**, never "Save", and
   that Apply mutates the in-memory `Home` only. There is no upload path in
   `driveDownload.ts`/`driveBrowser.ts` and none is planned as part of editing;
-  adding one is a separate decision that would supersede this ADR.
+  adding one is a separate decision that would supersede this ADR. **Resolved
+  by [ADR-0011](./0011-drive-write-back-uses-existing-scope-and-homerecorder.md)
+  and [ADR-0012](./0012-explicit-save-with-conflict-guard-and-new-baseline.md):**
+  Drive-opened plans gain an explicit Save; local-opened plans remain
+  scratch-only forever, not just until local save is implemented.
 - **"Revert to file" is an interim escape hatch, to be replaced by proper
   undo/redo.** Undo/redo is wanted but out of scope for the first cut, which
   would otherwise leave a mistyped dimension permanent for the session. Revert
