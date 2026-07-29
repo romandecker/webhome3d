@@ -1,11 +1,13 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+import { syncVendorResourcesPlugin } from "./src/build/syncVendorResourcesPlugin.ts";
 
 const vendorSrc = fileURLToPath(
   new URL("./vendor/sweethome3dts/src", import.meta.url),
 );
 
 export default defineConfig({
+  plugins: [syncVendorResourcesPlugin()],
   resolve: {
     alias: {
       "sweethome3dts/": `${vendorSrc}/`,
