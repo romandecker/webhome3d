@@ -27,6 +27,7 @@ export class RoomInspector extends HTMLElement {
   #cancelButton!: HTMLButtonElement;
   #applyButton!: HTMLButtonElement;
   #bodyEl!: HTMLFormElement;
+  #viewportListener = (): void => this.#syncViewport();
 
   connectedCallback(): void {
     this.innerHTML = `
@@ -114,6 +115,32 @@ export class RoomInspector extends HTMLElement {
     this.#cancelButton = this.#require(".inspector__cancel");
     this.#applyButton = this.#require(".inspector__apply");
     this.#bodyEl = this.#require("form.inspector__body");
+
+    this.#syncViewport();
+    window.visualViewport?.addEventListener("resize", this.#viewportListener);
+    window.visualViewport?.addEventListener("scroll", this.#viewportListener);
+  }
+
+  disconnectedCallback(): void {
+    window.visualViewport?.removeEventListener("resize", this.#viewportListener);
+    window.visualViewport?.removeEventListener("scroll", this.#viewportListener);
+  }
+
+  /**
+   * `.inspector` is `position: fixed; inset: 0`, which sizes it to the
+   * layout viewport. On mobile, opening the software keyboard shrinks the
+   * *visual* viewport without shrinking the layout viewport, so the fixed
+   * box (and the Apply/Cancel row at its top) can end up positioned behind
+   * the keyboard. Following `visualViewport` keeps the box — and its
+   * header — within whatever is actually visible.
+   */
+  #syncViewport(): void {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    this.#root.style.top = `${viewport.offsetTop}px`;
+    this.#root.style.left = `${viewport.offsetLeft}px`;
+    this.#root.style.width = `${viewport.width}px`;
+    this.#root.style.height = `${viewport.height}px`;
   }
 
   /**

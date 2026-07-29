@@ -26,6 +26,7 @@ export class WallInspector extends HTMLElement {
   #bodyEl!: HTMLFormElement;
   #arcExtentField!: HTMLElement;
   #arcExtentValue!: HTMLElement;
+  #viewportListener = (): void => this.#syncViewport();
 
   connectedCallback(): void {
     this.innerHTML = `
@@ -130,6 +131,32 @@ export class WallInspector extends HTMLElement {
     this.#bodyEl = this.#require("form.inspector__body");
     this.#arcExtentField = this.#require('[data-key="arc-extent"]');
     this.#arcExtentValue = this.#require(".inspector__field-value");
+
+    this.#syncViewport();
+    window.visualViewport?.addEventListener("resize", this.#viewportListener);
+    window.visualViewport?.addEventListener("scroll", this.#viewportListener);
+  }
+
+  disconnectedCallback(): void {
+    window.visualViewport?.removeEventListener("resize", this.#viewportListener);
+    window.visualViewport?.removeEventListener("scroll", this.#viewportListener);
+  }
+
+  /**
+   * `.inspector` is `position: fixed; inset: 0`, which sizes it to the
+   * layout viewport. On mobile, opening the software keyboard shrinks the
+   * *visual* viewport without shrinking the layout viewport, so the fixed
+   * box (and the Apply/Cancel row at its top) can end up positioned behind
+   * the keyboard. Following `visualViewport` keeps the box — and its
+   * header — within whatever is actually visible.
+   */
+  #syncViewport(): void {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    this.#root.style.top = `${viewport.offsetTop}px`;
+    this.#root.style.left = `${viewport.offsetLeft}px`;
+    this.#root.style.width = `${viewport.width}px`;
+    this.#root.style.height = `${viewport.height}px`;
   }
 
   /**
