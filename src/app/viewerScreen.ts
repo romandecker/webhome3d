@@ -2,11 +2,14 @@ import { loadHomeFromUrl } from "../engine/loadHome.ts";
 import { mountViewer, applyUnit, type MountedViewer } from "../engine/mountViewer.ts";
 import { formatTotalFloorArea } from "../engine/dimensions.ts";
 import { setBackgroundImageDisplaySettings } from "../engine/backgroundImageOverride.ts";
+import { isEditableElementFocused, isRedoShortcut, isUndoShortcut } from "../engine/undoRedo.ts";
 import { loadSettings, saveSettings, type AppSettings } from "./settings.ts";
 import type { SettingsDialog } from "./settingsDialog.ts";
 import "./settingsDialog.ts";
 import { SELECTION_STRIP_HEIGHT_PX, type SelectionStrip } from "./selectionStrip.ts";
 import "./selectionStrip.ts";
+import type { UndoRedoControl } from "./undoRedoControl.ts";
+import "./undoRedoControl.ts";
 import type { FurnitureInspector } from "./furnitureInspector.ts";
 import "./furnitureInspector.ts";
 import type { WallInspector } from "./wallInspector.ts";
@@ -34,11 +37,13 @@ type ViewMode = "2d" | "3d";
 export class PlanViewerScreen extends HTMLElement {
   #viewerEl!: HTMLElement;
   #statusEl!: HTMLElement;
+  #scratchIndicatorEl!: HTMLElement;
   #planEl!: HTMLElement;
   #view3DEl!: HTMLElement;
   #toggleButton!: HTMLButtonElement;
   #settingsDialog!: SettingsDialog;
   #selectionStrip!: SelectionStrip;
+  #undoRedoControl!: UndoRedoControl;
   #furnitureInspector!: FurnitureInspector;
   #wallInspector!: WallInspector;
   #roomInspector!: RoomInspector;
@@ -49,6 +54,25 @@ export class PlanViewerScreen extends HTMLElement {
   #home: Home | null = null;
   #fileName = "";
   #selectedItems: readonly Selectable[] = [];
+  #unsubscribeUndoRedo: (() => void) | null = null;
+  // navigator.platform is deprecated but still the most direct Mac signal;
+  // userAgent is the fallback for browsers that have dropped it.
+  #isMac = /Mac|iPhone|iPod|iPad/.test(navigator.platform || navigator.userAgent);
+  #handleKeydown = (event: KeyboardEvent): void => {
+    if (isEditableElementFocused(document.activeElement)) return;
+    const undoRedo = this.#mounted?.undoRedo;
+    if (!undoRedo) return;
+
+    if (isUndoShortcut(event, this.#isMac)) {
+      if (!undoRedo.canUndo()) return;
+      event.preventDefault();
+      undoRedo.undo();
+    } else if (isRedoShortcut(event, this.#isMac)) {
+      if (!undoRedo.canRedo()) return;
+      event.preventDefault();
+      undoRedo.redo();
+    }
+  };
 
   connectedCallback(): void {
     this.innerHTML = `
@@ -78,6 +102,13 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer__bar button {
           font-size: 12px;
           padding: 4px 8px;
+        }
+        .viewer__scratch-indicator {
+          font-style: italic;
+          opacity: 0.8;
+        }
+        .viewer__scratch-indicator.is-hidden {
+          display: none;
         }
         .viewer__plan,
         .viewer__3d {
@@ -114,12 +145,14 @@ export class PlanViewerScreen extends HTMLElement {
         <div class="viewer__bar">
           <button type="button" class="viewer__back">← Files</button>
           <div class="viewer__status">loading…</div>
+          <span class="viewer__scratch-indicator is-hidden">✎ Scratch edits — lost on reload</span>
           <button type="button" class="viewer__settings" title="Settings">⚙</button>
           <button type="button" class="viewer__toggle">3D</button>
         </div>
         <div id="home-plan" class="viewer__plan"></div>
         <canvas id="home-3d-view" class="viewer__3d is-hidden" tabindex="1"></canvas>
         <selection-strip></selection-strip>
+        <undo-redo-control></undo-redo-control>
       </div>
       <settings-dialog></settings-dialog>
       <furniture-inspector></furniture-inspector>
@@ -129,11 +162,13 @@ export class PlanViewerScreen extends HTMLElement {
 
     this.#viewerEl = this.#require(".viewer");
     this.#statusEl = this.#require(".viewer__status");
+    this.#scratchIndicatorEl = this.#require(".viewer__scratch-indicator");
     this.#planEl = this.#require("#home-plan");
     this.#view3DEl = this.#require("#home-3d-view");
     this.#toggleButton = this.#require<HTMLButtonElement>(".viewer__toggle");
     this.#settingsDialog = this.#require("settings-dialog");
     this.#selectionStrip = this.#require("selection-strip");
+    this.#undoRedoControl = this.#require("undo-redo-control");
     this.#furnitureInspector = this.#require("furniture-inspector");
     this.#wallInspector = this.#require("wall-inspector");
     this.#roomInspector = this.#require("room-inspector");
@@ -152,9 +187,30 @@ export class PlanViewerScreen extends HTMLElement {
     this.#selectionStrip.addEventListener("inspect", () => {
       this.#mounted?.controller.getPlanController().modifySelectedItem();
     });
+    this.#undoRedoControl.addEventListener("undo", () => {
+      const undoRedo = this.#mounted?.undoRedo;
+      if (undoRedo?.canUndo()) undoRedo.undo();
+    });
+    this.#undoRedoControl.addEventListener("redo", () => {
+      const undoRedo = this.#mounted?.undoRedo;
+      if (undoRedo?.canRedo()) undoRedo.redo();
+    });
+    // Attached to window, not `this`: the vendored PlanComponent's container
+    // is never actually DOM-focusable (see PlanComponent.js — it calls
+    // .focus() on touch/mouse press, but never sets a tabindex, so that call
+    // is a no-op in every real browser), so document.activeElement stays on
+    // <body> — an ancestor of this element, not a descendant — throughout
+    // normal plan interaction. A listener on `this` would bubble-catch
+    // nothing. "Scoped to the component's lifecycle" instead means this
+    // add/remove pair is tied to connectedCallback/disconnectedCallback, not
+    // a module-level listener added once and left forever regardless of
+    // mount state.
+    window.addEventListener("keydown", this.#handleKeydown);
   }
 
   disconnectedCallback(): void {
+    window.removeEventListener("keydown", this.#handleKeydown);
+    this.#unsubscribeUndoRedo?.();
     if (this.#objectUrl) URL.revokeObjectURL(this.#objectUrl);
   }
 
@@ -189,6 +245,13 @@ export class PlanViewerScreen extends HTMLElement {
         });
         this.#updateSelectionStrip(home.getSelectedItems());
         this.#updateStatusText();
+        this.#unsubscribeUndoRedo?.();
+        this.#unsubscribeUndoRedo = this.#mounted.undoRedo.subscribe(() => {
+          this.#updateScratchIndicator();
+          this.#updateUndoRedoControl();
+        });
+        this.#updateScratchIndicator();
+        this.#updateUndoRedoControl();
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
@@ -274,6 +337,7 @@ export class PlanViewerScreen extends HTMLElement {
     const visibilityChanged = this.#selectionStrip.update(items, this.#settings.unit);
     this.#planEl.classList.toggle("has-selection-strip", items.length > 0);
     this.#view3DEl.classList.toggle("has-selection-strip", items.length > 0);
+    this.#undoRedoControl.setHasSelectionStrip(items.length > 0);
     if (visibilityChanged) {
       // Same reasoning as #setMode: a CSS height change alone doesn't
       // trigger PlanComponent's canvas resize, only a window "resize" event
@@ -291,6 +355,25 @@ export class PlanViewerScreen extends HTMLElement {
       `Loaded "${home.getName() ?? this.#fileName}" — levels: ${levelCount}, ` +
       `rooms: ${home.getRooms().length}, walls: ${home.getWalls().length}, ` +
       `furniture: ${home.getFurniture().length}, floor area: ${totalArea}`;
+  }
+
+  /**
+   * Reads isClean() from #21's undo/redo state — not Home's own
+   * isModified() flag, which this app's shell never used to set (see
+   * docs/adr/0001) and which now can turn true as an unrelated side effect
+   * of implementing createHomeView. Wording deliberately avoids "unsaved" —
+   * per ADR-0001 there is no save path, only scratch edits discarded on
+   * reload.
+   */
+  #updateScratchIndicator(): void {
+    const isClean = this.#mounted?.undoRedo.isClean() ?? true;
+    this.#scratchIndicatorEl.classList.toggle("is-hidden", isClean);
+  }
+
+  /** Feeds the floating touch control (#22) from the same state the keyboard shortcut reads. */
+  #updateUndoRedoControl(): void {
+    const undoRedo = this.#mounted?.undoRedo;
+    this.#undoRedoControl.update(undoRedo?.canUndo() ?? false, undoRedo?.canRedo() ?? false);
   }
 
   #setMode(mode: ViewMode): void {

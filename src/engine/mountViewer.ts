@@ -20,6 +20,7 @@ import {
   type BackgroundImageDisplaySettings,
 } from "./backgroundImageOverride.js";
 import type { UnitSystem } from "./dimensions.js";
+import type { UndoRedoController } from "./undoRedo.js";
 
 export interface MountedViewer {
   home: Home;
@@ -28,6 +29,7 @@ export interface MountedViewer {
   planView: PlanComponent;
   planElement: HTMLElement;
   view3DElement: HTMLElement;
+  undoRedo: UndoRedoController;
 }
 
 export interface InitialViewerSettings {
@@ -77,6 +79,21 @@ export function mountViewer(
   const view3DElement = view3D.getHTMLElement();
 
   disableCameraEasing(view3D);
+  // Forces the lazy ViewFactory.createHomeView() call (see ADR-0010) right
+  // now, rather than waiting for the first undo/redo keypress — otherwise an
+  // edit made before that first keypress would land before our
+  // UndoableEditSupport listener is even registered and go untracked. Must
+  // run *after* getPlanController()/getHomeController3D() above, not before:
+  // getView() registers a home selection listener (HomeController's
+  // addListeners()) that reactively calls getHomeController3D() on every
+  // selection change — including the one HomeController3D's own constructor
+  // triggers internally while first selecting its default camera. Calling
+  // getView() before that constructor has returned makes that listener fire
+  // mid-construction, and getHomeController3D() re-enters its own
+  // still-running constructor, which is unbounded recursion.
+  controller.getView();
+  const undoRedo = viewFactory.getUndoRedo();
+
   attachTrackpadGestures(planElement, planController, planView);
   attachPinchZoomFix(planElement, planController, planView);
   // setBackgroundImageDisplaySettings above ran before this PlanComponent
@@ -85,7 +102,7 @@ export function mountViewer(
   // repaint, but this initial one isn't triggered by anything else.
   planView.repaint();
 
-  return { home, controller, preferences, planView, planElement, view3DElement };
+  return { home, controller, preferences, planView, planElement, view3DElement, undoRedo };
 }
 
 /**

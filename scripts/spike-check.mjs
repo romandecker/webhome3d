@@ -68,6 +68,20 @@ const result = {
 const planCanvasSelector = '[id="home-plan.canvas"]';
 
 if (statusText?.includes("Loaded")) {
+  // Checked here, immediately after load and before any other touch test
+  // runs — later checks unwind via undo() to reach a "clean" (canUndo-false)
+  // baseline, but that leaves a populated redo stack, which the control
+  // (#22) correctly stays visible for. Absence is only guaranteed at this
+  // true, never-edited starting point.
+  result.undoRedoControlAbsentBeforeAnyEdit = await page.evaluate(() => {
+    const el = document.querySelector("undo-redo-control .undo-redo");
+    return el != null && el.classList.contains("is-hidden");
+  });
+  if (!result.undoRedoControlAbsentBeforeAnyEdit) {
+    console.error("FAILED: the undo/redo control was visible before any edit had ever been made");
+    process.exitCode = 1;
+  }
+
   // --- Touch test 1: drag/orbit on the 3D canvas ---
   // 3D view is hidden by default (2D-first, per decision #12) — toggle to it.
   await page.click("plan-viewer-screen .viewer__toggle");
@@ -112,6 +126,222 @@ if (statusText?.includes("Loaded")) {
   // open the furniture inspector on its own (see issue #12). Close it here
   // so the assertions below always start from a known (closed) state.
   await closeInspectorIfOpen(page);
+
+  // --- Touch test 4: drag, scratch-edit indicator, undo/redo shortcut (#15, #21) ---
+  // Deliberately runs here, before any of the selection-strip/inspector
+  // sections below post their own edits, so a single undo press can be
+  // asserted to land exactly back on the plan's pristine, just-loaded state
+  // (per #15's "back to the loaded state" acceptance criterion) — later in
+  // the script, several other edits are already on the same shared undo
+  // stack (see docs/adr/0001), and one undo would only unwind the most
+  // recent of those, not this drag specifically.
+  const hasFurniture = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    return mounted.home.getFurniture().length > 0;
+  });
+
+  if (hasFurniture) {
+    const scratchIndicatorSelector = "plan-viewer-screen .viewer__scratch-indicator";
+    const isIndicatorVisible = () =>
+      page.evaluate((selector) => {
+        const el = document.querySelector(selector);
+        return el != null && !el.classList.contains("is-hidden");
+      }, scratchIndicatorSelector);
+    const readFurniturePosition = () =>
+      page.evaluate(() => {
+        const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+        const furniture = mounted.home.getFurniture()[0];
+        return { x: furniture.getX(), y: furniture.getY() };
+      });
+    const sameRoundedPosition = (a, b) =>
+      Math.round(a.x) === Math.round(b.x) && Math.round(a.y) === Math.round(b.y);
+
+    // Touch test 3's pan drag starts exactly where touch test 2's tap
+    // landed — if that point happened to hit a wall or piece of furniture,
+    // the tap will have selected it and the "pan" drag actually moves it
+    // (same mechanism this test exercises deliberately below), leaving a
+    // real edit on the undo stack. Unwind back to the loaded state first so
+    // this test's own single undo press has a known-clean baseline to
+    // return to, regardless of what the earlier touch tests happened to hit.
+    // Undoing also restores whatever selection was active before that edit
+    // (typically the item that got moved) — reselect furniture[0] afterwards,
+    // not before, so the drag below is guaranteed to grab it.
+    await page.evaluate(async () => {
+      const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+      let guard = 0;
+      while (!mounted.undoRedo.isClean() && guard++ < 50) {
+        mounted.undoRedo.undo();
+      }
+      mounted.home.setSelectedItems([mounted.home.getFurniture()[0]]);
+    });
+    await page.waitForTimeout(100);
+
+    result.scratchIndicatorHiddenBeforeEdit = !(await isIndicatorVisible());
+    if (!result.scratchIndicatorHiddenBeforeEdit) {
+      console.error("FAILED: scratch-edit indicator was already visible before any edit");
+      process.exitCode = 1;
+    }
+
+    const beforeDrag = await readFurniturePosition();
+    const screenPoint = await page.evaluate(({ x, y }) => {
+      const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+      return {
+        x: mounted.planView.convertXModelToScreen(x),
+        y: mounted.planView.convertYModelToScreen(y),
+      };
+    }, beforeDrag);
+
+    await dispatchTouchDrag(
+      page,
+      planCanvasSelector,
+      screenPoint.x,
+      screenPoint.y,
+      screenPoint.x + 60,
+      screenPoint.y + 40,
+    );
+    await page.waitForTimeout(300);
+
+    const afterDrag = await readFurniturePosition();
+    result.dragMovedFurniture = !sameRoundedPosition(afterDrag, beforeDrag);
+    if (!result.dragMovedFurniture) {
+      console.error("FAILED: dragging furniture didn't change its position", { beforeDrag, afterDrag });
+      process.exitCode = 1;
+    }
+
+    result.scratchIndicatorVisibleAfterDrag = await isIndicatorVisible();
+    if (!result.scratchIndicatorVisibleAfterDrag) {
+      console.error("FAILED: scratch-edit indicator didn't appear after a drag");
+      process.exitCode = 1;
+    }
+
+    // Mirrors the app's own Mac-detection expression (see undoRedo.ts/
+    // viewerScreen.ts) so this test sends whichever shortcut the app itself
+    // will actually be listening for, regardless of the host running this
+    // script vs. the device Playwright is emulating.
+    const isMac = await page.evaluate(() =>
+      /Mac|iPhone|iPod|iPad/.test(navigator.platform || navigator.userAgent),
+    );
+    const undoKey = isMac ? "Meta+z" : "Control+z";
+    const redoKey = isMac ? "Meta+Shift+z" : "Control+Shift+z";
+
+    await page.keyboard.press(undoKey);
+    await page.waitForTimeout(300);
+
+    const afterUndo = await readFurniturePosition();
+    result.undoRestoredFurniturePosition = sameRoundedPosition(afterUndo, beforeDrag);
+    if (!result.undoRestoredFurniturePosition) {
+      console.error("FAILED: the undo shortcut didn't restore the dragged furniture's position", {
+        beforeDrag,
+        afterUndo,
+      });
+      process.exitCode = 1;
+    }
+
+    result.scratchIndicatorHiddenAfterUndo = !(await isIndicatorVisible());
+    if (!result.scratchIndicatorHiddenAfterUndo) {
+      console.error("FAILED: scratch-edit indicator didn't clear after undoing back to the loaded state");
+      process.exitCode = 1;
+    }
+
+    await page.keyboard.press(redoKey);
+    await page.waitForTimeout(300);
+
+    const afterRedo = await readFurniturePosition();
+    result.redoReappliedFurnitureMove = sameRoundedPosition(afterRedo, afterDrag);
+    if (!result.redoReappliedFurnitureMove) {
+      console.error("FAILED: the redo shortcut didn't reapply the furniture move", { afterDrag, afterRedo });
+      process.exitCode = 1;
+    }
+
+    result.scratchIndicatorVisibleAfterRedo = await isIndicatorVisible();
+    if (!result.scratchIndicatorVisibleAfterRedo) {
+      console.error("FAILED: scratch-edit indicator didn't reappear after redo");
+      process.exitCode = 1;
+    }
+
+    await page.screenshot({ path: `${OUT_DIR}/spike-03b-after-undo-redo.png` });
+
+    // --- Touch test 5: floating undo/redo control (#22) ---
+    // Mirrors touch test 4 above but drives the floating control's buttons
+    // instead of the keyboard shortcut, per #22's own acceptance criteria.
+    // "Absent before any edit" is checked once, right after load, above —
+    // unwinding to canUndo-false via undo() (as done here for a known
+    // baseline) leaves a populated redo stack, which correctly keeps the
+    // control visible, so that assertion can't be repeated at this point.
+    const undoButtonSelector = "undo-redo-control .undo-redo__undo";
+    const redoButtonSelector = "undo-redo-control .undo-redo__redo";
+    const isControlVisible = () =>
+      page.evaluate(() => {
+        const el = document.querySelector("undo-redo-control .undo-redo");
+        return el != null && !el.classList.contains("is-hidden");
+      });
+
+    await page.evaluate(() => {
+      const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+      let guard = 0;
+      while (!mounted.undoRedo.isClean() && guard++ < 50) {
+        mounted.undoRedo.undo();
+      }
+      mounted.home.setSelectedItems([mounted.home.getFurniture()[0]]);
+    });
+    await page.waitForTimeout(100);
+
+    const beforeControlDrag = await readFurniturePosition();
+    const controlScreenPoint = await page.evaluate(({ x, y }) => {
+      const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+      return {
+        x: mounted.planView.convertXModelToScreen(x),
+        y: mounted.planView.convertYModelToScreen(y),
+      };
+    }, beforeControlDrag);
+
+    await dispatchTouchDrag(
+      page,
+      planCanvasSelector,
+      controlScreenPoint.x,
+      controlScreenPoint.y,
+      controlScreenPoint.x + 60,
+      controlScreenPoint.y + 40,
+    );
+    await page.waitForTimeout(300);
+
+    const afterControlDrag = await readFurniturePosition();
+    result.undoRedoControlVisibleAfterDrag = await isControlVisible();
+    if (!result.undoRedoControlVisibleAfterDrag) {
+      console.error("FAILED: the undo/redo control didn't appear after a drag");
+      process.exitCode = 1;
+    }
+
+    await page.click(undoButtonSelector);
+    await page.waitForTimeout(300);
+
+    const afterControlUndo = await readFurniturePosition();
+    result.undoButtonRestoredFurniturePosition = sameRoundedPosition(afterControlUndo, beforeControlDrag);
+    if (!result.undoButtonRestoredFurniturePosition) {
+      console.error("FAILED: tapping the undo button didn't restore the dragged furniture's position", {
+        beforeControlDrag,
+        afterControlUndo,
+      });
+      process.exitCode = 1;
+    }
+
+    await page.click(redoButtonSelector);
+    await page.waitForTimeout(300);
+
+    const afterControlRedo = await readFurniturePosition();
+    result.redoButtonReappliedFurnitureMove = sameRoundedPosition(afterControlRedo, afterControlDrag);
+    if (!result.redoButtonReappliedFurnitureMove) {
+      console.error("FAILED: tapping the redo button didn't reapply the furniture move", {
+        afterControlDrag,
+        afterControlRedo,
+      });
+      process.exitCode = 1;
+    }
+
+    await page.screenshot({ path: `${OUT_DIR}/spike-03c-after-undo-redo-control.png` });
+  } else {
+    result.undoRedoAndScratchIndicatorCheck = "SKIPPED: fixture has no furniture";
+  }
 
   // --- Selection strip: name + headline measurement for a known wall, room
   // and piece of furniture (issue #11) ---
