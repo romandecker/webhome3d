@@ -44,6 +44,15 @@ function mockRoom(overrides: Partial<Room> = {}): Room {
   return {
     getName: () => "Living Room",
     getArea: () => 200_000,
+    getPoints: () => [
+      [0, 0],
+      [300, 0],
+      [300, 200],
+      [0, 200],
+    ],
+    getPointCount: () => 4,
+    getBoundsMinimumCoordinates: () => [0, 0],
+    getBoundsMaximumCoordinates: () => [300, 200],
     ...overrides,
   } as Room;
 }
@@ -127,6 +136,10 @@ describe("getRoomDimensions", () => {
       kind: "room",
       name: "Kitchen",
       areaCm2: 150_000,
+      perimeterCm: 1000,
+      boundingWidthCm: 300,
+      boundingDepthCm: 200,
+      pointCount: 4,
     });
   });
 
@@ -134,6 +147,94 @@ describe("getRoomDimensions", () => {
     const room = mockRoom({ getName: () => null });
 
     expect(getRoomDimensions(room).name).toBeNull();
+  });
+
+  it("derives the perimeter by summing consecutive edges of a rectangle", () => {
+    const room = mockRoom({
+      getPoints: () => [
+        [0, 0],
+        [300, 0],
+        [300, 200],
+        [0, 200],
+      ],
+    });
+
+    expect(getRoomDimensions(room).perimeterCm).toBe(1000);
+  });
+
+  it("derives the perimeter of an L-shaped room from every edge", () => {
+    const room = mockRoom({
+      getPoints: () => [
+        [0, 0],
+        [400, 0],
+        [400, 200],
+        [200, 200],
+        [200, 400],
+        [0, 400],
+      ],
+      getPointCount: () => 6,
+    });
+
+    expect(getRoomDimensions(room).perimeterCm).toBe(1600);
+  });
+
+  it("leaves the perimeter unchanged when a collinear point sits along a straight edge", () => {
+    const rectangle = mockRoom({
+      getPoints: () => [
+        [0, 0],
+        [300, 0],
+        [300, 200],
+        [0, 200],
+      ],
+    });
+    const withCollinearPoint = mockRoom({
+      getPoints: () => [
+        [0, 0],
+        [150, 0],
+        [300, 0],
+        [300, 200],
+        [0, 200],
+      ],
+      getPointCount: () => 5,
+    });
+
+    expect(getRoomDimensions(withCollinearPoint).perimeterCm).toBe(
+      getRoomDimensions(rectangle).perimeterCm,
+    );
+  });
+
+  it("derives bounding-box width and depth from the engine's own bounds accessors, not the point list", () => {
+    const room = mockRoom({
+      getBoundsMinimumCoordinates: () => [10, 20],
+      getBoundsMaximumCoordinates: () => [410, 320],
+    });
+
+    const dims = getRoomDimensions(room);
+
+    expect(dims.boundingWidthCm).toBe(400);
+    expect(dims.boundingDepthCm).toBe(300);
+  });
+
+  it("reports a point count that lets a bounding box larger than the room read as an L-shape, not a bug", () => {
+    const room = mockRoom({
+      getPoints: () => [
+        [0, 0],
+        [400, 0],
+        [400, 200],
+        [200, 200],
+        [200, 400],
+        [0, 400],
+      ],
+      getPointCount: () => 6,
+      getBoundsMinimumCoordinates: () => [0, 0],
+      getBoundsMaximumCoordinates: () => [400, 400],
+    });
+
+    const dims = getRoomDimensions(room);
+
+    expect(dims.pointCount).toBe(6);
+    expect(dims.boundingWidthCm).toBe(400);
+    expect(dims.boundingDepthCm).toBe(400);
   });
 });
 

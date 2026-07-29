@@ -6,6 +6,7 @@ import type {
   HomeController3D,
   HomeFurnitureController,
   PlanController,
+  RoomController,
   ViewFactory,
   WallController,
 } from "sweethome3dts/SweetHome3D";
@@ -43,6 +44,17 @@ export type OpenWallInspector = (
 ) => void;
 
 /**
+ * Called every time the room inspector should open for the given controller
+ * — a fresh RoomController is constructed by the vendor's
+ * PlanController.modifySelectedRooms() on every double-tap/strip tap (see
+ * ADR-0002), so this fires once per open, already scoped to the current
+ * selection. No length unit is passed through: unlike wall/furniture, the
+ * room inspector has no editable length field to validate against a unit's
+ * bounds (see roomFieldModel.ts — name is its only writable field).
+ */
+export type OpenRoomInspector = (controller: RoomController) => void;
+
+/**
  * Minimal ViewFactory that mounts the plan and 3D views into fixed container
  * ids, instead of SweetHome3DTS's own JSViewFactory which hardcodes
  * "home-plan"/"home-3D-view" for its full editor shell.
@@ -67,6 +79,7 @@ export class WebHome3DViewFactory implements ViewFactory {
     private readonly view3DContainerId: string,
     private readonly openFurnitureInspector: OpenFurnitureInspector,
     private readonly openWallInspector: OpenWallInspector,
+    private readonly openRoomInspector: OpenRoomInspector,
   ) {}
 
   createPlanView(
@@ -111,6 +124,14 @@ export class WebHome3DViewFactory implements ViewFactory {
     return {
       displayView: () => {
         this.openWallInspector(controller, preferences.getLengthUnit());
+      },
+    };
+  }
+
+  createRoomView(preferences: UserPreferences, controller: RoomController): DialogView {
+    return {
+      displayView: () => {
+        this.openRoomInspector(controller);
       },
     };
   }

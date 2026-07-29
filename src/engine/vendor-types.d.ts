@@ -85,6 +85,26 @@ declare module "sweethome3dts/SweetHome3D" {
   export class Room {
     getName(): string | null;
     getArea(): number;
+    // [x, y] pairs; deep-copied by the engine on every call.
+    getPoints(): [number, number][];
+    getPointCount(): number;
+    // [minX, minY] / [maxX, maxY] — an issue #14 seam: RoomController exposes
+    // no geometry at all (verified against the vendored source), so bounding
+    // box and perimeter are read from the raw Room model directly instead.
+    getBoundsMinimumCoordinates(): [number, number];
+    getBoundsMaximumCoordinates(): [number, number];
+  }
+
+  // Room's own modify controller (ADR-0002): unlike WallController, this
+  // exposes only name, area visibility and appearance (colours/textures) —
+  // no coordinates or dimensions at all. Room geometry is inherent to the
+  // engine's design, not a gap in this declaration, so the room inspector
+  // reads it from Room directly (see dimensions.ts's getRoomDimensions) and
+  // only calls this controller for the one field it does own: name.
+  export class RoomController {
+    getName(): string | null;
+    setName(name: string | null): void;
+    modifyRooms(): void;
   }
 
   export class HomePieceOfFurniture {
@@ -194,6 +214,7 @@ declare module "sweethome3dts/SweetHome3D" {
       controller: HomeFurnitureController,
     ): DialogView;
     createWallView(preferences: unknown, controller: WallController): DialogView;
+    createRoomView(preferences: unknown, controller: RoomController): DialogView;
     // Selectable types the object inspector doesn't cover (see ADR-0002):
     // modifySelectedItem() dispatches to these unconditionally, so leaving
     // them unimplemented throws on double-tapping any of these five types.

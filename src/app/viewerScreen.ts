@@ -11,7 +11,17 @@ import type { FurnitureInspector } from "./furnitureInspector.ts";
 import "./furnitureInspector.ts";
 import type { WallInspector } from "./wallInspector.ts";
 import "./wallInspector.ts";
-import { Wall, type Home, type HomeFurnitureController, type Selectable, type WallController } from "sweethome3dts/SweetHome3D";
+import type { RoomInspector } from "./roomInspector.ts";
+import "./roomInspector.ts";
+import {
+  Room,
+  Wall,
+  type Home,
+  type HomeFurnitureController,
+  type RoomController,
+  type Selectable,
+  type WallController,
+} from "sweethome3dts/SweetHome3D";
 import type { LengthUnitValue } from "sweethome3dts/LengthUnit";
 
 type ViewMode = "2d" | "3d";
@@ -31,6 +41,7 @@ export class PlanViewerScreen extends HTMLElement {
   #selectionStrip!: SelectionStrip;
   #furnitureInspector!: FurnitureInspector;
   #wallInspector!: WallInspector;
+  #roomInspector!: RoomInspector;
   #mode: ViewMode = "2d";
   #objectUrl: string | null = null;
   #settings: AppSettings = loadSettings();
@@ -106,6 +117,7 @@ export class PlanViewerScreen extends HTMLElement {
       <settings-dialog></settings-dialog>
       <furniture-inspector></furniture-inspector>
       <wall-inspector></wall-inspector>
+      <room-inspector></room-inspector>
     `;
 
     this.#viewerEl = this.#require(".viewer");
@@ -117,6 +129,7 @@ export class PlanViewerScreen extends HTMLElement {
     this.#selectionStrip = this.#require("selection-strip");
     this.#furnitureInspector = this.#require("furniture-inspector");
     this.#wallInspector = this.#require("wall-inspector");
+    this.#roomInspector = this.#require("room-inspector");
 
     this.#require(".viewer__back").addEventListener("click", () => {
       history.back();
@@ -161,6 +174,7 @@ export class PlanViewerScreen extends HTMLElement {
           },
           (controller, lengthUnit) => this.#openFurnitureInspector(controller, lengthUnit),
           (controller, lengthUnit) => this.#openWallInspector(controller, lengthUnit),
+          (controller) => this.#openRoomInspector(controller),
         );
         home.addSelectionListener({
           selectionChanged: (event) =>
@@ -226,6 +240,23 @@ export class PlanViewerScreen extends HTMLElement {
 
     this.#viewerEl.classList.add("inspector-open");
     this.#wallInspector.open(controller, wall, this.#settings.unit, lengthUnit, () => {
+      this.#viewerEl.classList.remove("inspector-open");
+      window.dispatchEvent(new Event("resize"));
+    });
+  }
+
+  /**
+   * RoomController exposes no accessor back to the Room(s) it's editing —
+   * same gap as WallController (see #openWallInspector) — so the raw Room
+   * this inspector needs for its geometry fields (RoomController has none;
+   * see roomFieldModel.ts) comes from the already-tracked selection instead.
+   */
+  #openRoomInspector(controller: RoomController): void {
+    const room = this.#selectedItems.find((item): item is Room => item instanceof Room);
+    if (!room) return;
+
+    this.#viewerEl.classList.add("inspector-open");
+    this.#roomInspector.open(controller, room, this.#settings.unit, () => {
       this.#viewerEl.classList.remove("inspector-open");
       window.dispatchEvent(new Event("resize"));
     });

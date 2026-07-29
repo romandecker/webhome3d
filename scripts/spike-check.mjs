@@ -495,6 +495,130 @@ if (statusText?.includes("Loaded")) {
     process.exitCode = 1;
   }
 
+  // --- Room inspector, opened via a strip tap (issue #14) ---
+  // Mostly read-only (see ADR-0002: RoomController exposes no geometry at
+  // all), so unlike wall/furniture there's only one field worth an Apply
+  // round-trip. Expected values are computed from the raw model the same way
+  // dimensions.ts's getRoomDimensions does — perimeter summed over the point
+  // list, bounding box from the engine's own bounds accessors — so this
+  // passes regardless of which room happens to be first in the fixture.
+  const roomInspectorFieldSelector = (key) =>
+    `room-inspector [data-key="${key}"] .inspector__field-input`;
+
+  const roomForInspector = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    const room = mounted.home.getRooms()[0];
+    mounted.home.setSelectedItems([room]);
+    const points = room.getPoints();
+    let perimeterCm = 0;
+    for (let i = 0; i < points.length; i++) {
+      const [x1, y1] = points[i];
+      const [x2, y2] = points[(i + 1) % points.length];
+      perimeterCm += Math.hypot(x2 - x1, y2 - y1);
+    }
+    const [minX, minY] = room.getBoundsMinimumCoordinates();
+    const [maxX, maxY] = room.getBoundsMaximumCoordinates();
+    return {
+      name: room.getName(),
+      areaCm2: room.getArea(),
+      perimeterCm,
+      boundingWidthCm: maxX - minX,
+      boundingDepthCm: maxY - minY,
+      pointCount: room.getPointCount(),
+    };
+  });
+  await page.waitForTimeout(100);
+
+  const expectedRoomFields = {
+    name: roomForInspector.name ?? "",
+    area: `${round1(roomForInspector.areaCm2 / 10_000)} m²`,
+    perimeter: `${round1(roomForInspector.perimeterCm)} cm`,
+    boundingWidth: `${round1(roomForInspector.boundingWidthCm)} cm`,
+    boundingDepth: `${round1(roomForInspector.boundingDepthCm)} cm`,
+    pointCount: String(roomForInspector.pointCount),
+  };
+
+  await page.click("selection-strip .selection-strip");
+  await page.waitForSelector("room-inspector .inspector:not(.is-hidden)");
+  await page.screenshot({ path: `${OUT_DIR}/spike-16-room-inspector-open.png` });
+
+  const roomInspectorFields = {};
+  for (const key of Object.keys(expectedRoomFields)) {
+    roomInspectorFields[key] = await page.inputValue(roomInspectorFieldSelector(key));
+  }
+  result.roomInspectorFields = { actual: roomInspectorFields, expected: expectedRoomFields };
+  if (JSON.stringify(roomInspectorFields) !== JSON.stringify(expectedRoomFields)) {
+    console.error("FAILED: room inspector field values didn't match the selected room", {
+      actual: roomInspectorFields,
+      expected: expectedRoomFields,
+    });
+    process.exitCode = 1;
+  }
+
+  // Every derived measurement is read-only; only name is editable.
+  const readOnlyKeys = ["area", "perimeter", "boundingWidth", "boundingDepth", "pointCount"];
+  const readOnlyDisabled = {};
+  for (const key of readOnlyKeys) {
+    readOnlyDisabled[key] = await page.$eval(roomInspectorFieldSelector(key), (el) => el.disabled);
+  }
+  result.roomInspectorReadOnlyFieldsDisabled = readOnlyDisabled;
+  if (Object.values(readOnlyDisabled).some((disabled) => !disabled)) {
+    console.error("FAILED: a derived room measurement field wasn't read-only", readOnlyDisabled);
+    process.exitCode = 1;
+  }
+
+  // Cancel: edit the name, close via Cancel, model must be untouched.
+  await page.fill(roomInspectorFieldSelector("name"), "Should not stick");
+  await page.click("room-inspector .inspector__cancel");
+  await page.waitForSelector("room-inspector .inspector.is-hidden", { state: "attached" });
+  await page.waitForSelector(".viewer:not(.inspector-open)");
+
+  const nameAfterCancel = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    return mounted.home.getRooms()[0].getName();
+  });
+  result.roomInspectorCancelLeftModelUntouched = nameAfterCancel === roomForInspector.name;
+  if (!result.roomInspectorCancelLeftModelUntouched) {
+    console.error("FAILED: Cancel mutated the room's name", {
+      nameAfterCancel,
+      originalName: roomForInspector.name,
+    });
+    process.exitCode = 1;
+  }
+
+  // Plan view must be visible and correctly sized again after Cancel closes
+  // the inspector.
+  const planCanvasBoxAfterRoomCancel = await (await page.$(planCanvasSelector)).boundingBox();
+  if (
+    !planCanvasBoxAfterRoomCancel ||
+    planCanvasBoxAfterRoomCancel.width === 0 ||
+    planCanvasBoxAfterRoomCancel.height === 0
+  ) {
+    console.error("FAILED: plan view didn't resize back after Cancel closed the room inspector", {
+      planCanvasBoxAfterRoomCancel,
+    });
+    process.exitCode = 1;
+  }
+
+  // Apply: re-open, edit the name, close via Apply, model must change.
+  await page.click("selection-strip .selection-strip");
+  await page.waitForSelector("room-inspector .inspector:not(.is-hidden)");
+  await page.fill(roomInspectorFieldSelector("name"), "Renamed Room");
+  await page.click("room-inspector .inspector__apply");
+  await page.waitForSelector("room-inspector .inspector.is-hidden", { state: "attached" });
+  await page.waitForSelector(".viewer:not(.inspector-open)");
+  await page.screenshot({ path: `${OUT_DIR}/spike-17-after-room-inspector-apply.png` });
+
+  const nameAfterApply = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
+    return mounted.home.getRooms()[0].getName();
+  });
+  result.roomInspectorApplyMutatedModel = nameAfterApply === "Renamed Room";
+  if (!result.roomInspectorApplyMutatedModel) {
+    console.error("FAILED: Apply didn't write the edited name back to the model", { nameAfterApply });
+    process.exitCode = 1;
+  }
+
   // Multiple items: a non-tappable count, no measurement.
   await page.evaluate(() => {
     const mounted = document.querySelector("plan-viewer-screen").getMountedViewer();
