@@ -18,6 +18,6 @@ at all and no multi-level support, both of which this app needs (see
   loader/view-factory/mount modules).
 - Upgrading the `vendor/sweethome3dts` submodule pin risks re-surfacing the
   engine bugs documented in `README.md`'s "Known gotchas" section — re-run
-  `scripts/spike-check.mjs` after any pin bump.
+  `npm run test:e2e` after any pin bump.
 - GPL-2.0-or-later licensing is acceptable only because this app is personal
   and not distributed; revisit if that ever changes.

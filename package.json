@@ -13,12 +13,13 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.0",
     "@types/node": "^26.1.1",
     "patch-package": "^8.0.1",
-    "playwright": "^1.62.0",
     "typescript": "~5.7.2",
     "vite": "^6.3.1",
     "vitest": "^3.0.5"

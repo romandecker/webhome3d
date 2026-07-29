@@ -50,9 +50,9 @@ the repo root:
   and "Deploying" below for the one-time manual Cloudflare/GitHub setup this
   pipeline needs before it can actually deploy.
 - `src/engine/` — the typed wrapper boundary around the vendored engine.
-- `fixtures/sample.sh3d` — the real multi-level fixture used by
-  `scripts/spike-check.mjs` (fed through the file picker via Playwright, not
-  served over HTTP).
+- `fixtures/sample.sh3d` — the real multi-level fixture used by the `e2e/`
+  Playwright suite (fed through the file picker via Playwright, not served
+  over HTTP).
 - `public/lib/stroke.min.js` — required unconditionally by the engine itself
   (see comment in `index.html`), not spike-specific.
 - `public/lib/resources/localization*.json` — the engine's own
@@ -73,13 +73,15 @@ npm run typecheck                # tsc --noEmit
 npm test                         # vitest run
 npm run dev                      # serves the app at http://localhost:5173 (Vite's default)
 npx vite --host --port 5183      # if you need it reachable from a phone on the LAN
-node scripts/spike-check.mjs     # headless Playwright regression check w/ iPhone 13 profile
+npm run test:e2e                 # headless Playwright regression suite w/ iPhone 13 profile
 ```
 
 `http://localhost:5173` (plain `npm run dev`) is the actual default port —
-`5183` is only what the explicit `--port 5183` LAN-testing command above asks
-for. Both are registered as OAuth origins (see "Setting up Google Drive
-integration" below) since both get used in practice.
+`5183` is what the explicit `--port 5183` LAN-testing command above asks for,
+and what `npm run test:e2e` also uses (`playwright.config.ts`'s `webServer`
+starts and stops `vite --port 5183` automatically — no need to start the dev
+server yourself first). Both ports are registered as OAuth origins (see
+"Setting up Google Drive integration" below) since both get used in practice.
 
 ### Deploying
 
@@ -142,12 +144,12 @@ Before building the full app, this repo contained a throwaway spike
 (`spike/`, now removed) that loaded a real `.sh3d` file into the engine and
 validated whether its touch/gesture handling is usable on a phone — the
 engine is a JSweet-transpile-derived port of a Java desktop app, so this was
-unconfirmed going in. The findings below remain valid; `scripts/spike-check.mjs`
-now drives the real app instead of the retired spike page.
+unconfirmed going in. The findings below remain valid; the `e2e/` Playwright
+suite now drives the real app instead of the retired spike page.
 
 ### Findings
 
-**Rendering: works.** `scripts/spike-check.mjs` loads `fixtures/sample.sh3d`
+**Rendering: works.** The `e2e/` Playwright suite loads `fixtures/sample.sh3d`
 (a real multi-room, multi-level fixture) through the app's file picker and
 confirms the viewer's status bar reports `Loaded "SweetHome3DExample6.sh3d"
 — levels: 6, rooms: 15, walls: 44, furniture: 125, floor area: 245.1 m²` with
