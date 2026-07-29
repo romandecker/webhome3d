@@ -35,6 +35,13 @@ declare module "sweethome3dts/SweetHome3D" {
     getLength(): number;
     getThickness(): number;
     getHeight(): number | null;
+    setHeight(height: number | null): void;
+    // Non-null (and non-zero) only for a curved wall — see Wall3D.js.
+    getArcExtent(): number | null;
+    // True for a wall whose start/end heights differ (a "sloping" wall in
+    // the wall inspector's terms) — see Wall3D.js/Room3D.js.
+    isTrapezoidal(): boolean;
+    getHeightAtEnd(): number | null;
   }
 
   // Wall's own modify controller (ADR-0002): coupled-field arithmetic
@@ -126,6 +133,7 @@ declare module "sweethome3dts/SweetHome3D" {
     // notion of the piece's bounding-box corners by using these instead.
     getWidthInPlan(): number;
     getDepthInPlan(): number;
+    getElevation(): number;
   }
 
   export class HomeDoorOrWindow extends HomePieceOfFurniture {}
@@ -159,6 +167,7 @@ declare module "sweethome3dts/SweetHome3D" {
     getWalls(): Wall[];
     getRooms(): Room[];
     getFurniture(): HomePieceOfFurniture[];
+    getDimensionLines(): DimensionLine[];
     getName(): string | null;
     getBackgroundImage(): BackgroundImage | null;
     getSelectedItems(): Selectable[];
@@ -185,6 +194,10 @@ declare module "sweethome3dts/SweetHome3D" {
     // reused directly by the selection strip's tap handler so it shares the
     // exact gesture double-tap already routes through.
     modifySelectedItem(): void;
+    // Hit-tests a model-space point against the plan's selectable items
+    // (walls/rooms/furniture/dimension lines/etc.) — see
+    // SweetHome3D.ts's PlanController.getSelectableItemAt().
+    getSelectableItemAt(x: number, y: number): Selectable | null;
     getMode(): PlanController.Mode;
     setMode(mode: PlanController.Mode): void;
     // Cancels whatever modification/drag the current state has in progress
@@ -525,6 +538,12 @@ declare module "sweethome3dts/PlanComponent" {
     // gesture math in mountViewer.ts.
     convertXModelToPixel(x: number): number;
     convertYModelToPixel(y: number): number;
+    // Screen-absolute variants of the above (adds the canvas's own
+    // getBoundingClientRect() offset) — see PlanComponent.js. Used to turn a
+    // model-space point into clientX/clientY coordinates for synthetic touch
+    // events dispatched from outside the component (e2e/helpers.ts).
+    convertXModelToScreen(x: number): number;
+    convertYModelToScreen(y: number): number;
     // Hides the vendor's own long-touch ("hold to simulate Shift") visual
     // feedback and clears its own pending animation post-task — see
     // attachPinchZoomFix in mountViewer.ts for why this needs to be called

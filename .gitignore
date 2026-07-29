@@ -1,6 +1,7 @@
 node_modules/
 dist/
-.spike-check-out/
+test-results/
+playwright-report/
 .history/
 *.log
 .DS_Store
