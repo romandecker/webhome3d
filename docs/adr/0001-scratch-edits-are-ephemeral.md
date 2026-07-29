@@ -14,12 +14,13 @@ Consequences:
 
 - The viewer shows a passive "modified" indicator once any edit lands. It must
   be driven by our own listener on `HomeController.getUndoableEditSupport()` —
-  **not** by `Home.isModified()`, which never becomes true in our shell (it's
-  only set by `HomeController$8`, registered from `addListeners()`, reachable
-  only via `HomeController.getView()`, which calls the `createHomeView` our
-  `WebHome3DViewFactory` doesn't implement — until
-  [ADR-0010](./0010-undo-redo-via-a-stubbed-homeview.md) lands, at which point
-  this stops being true and is worth re-checking).
+  **not** by `Home.isModified()`. Before [ADR-0010](./0010-undo-redo-via-a-stubbed-homeview.md),
+  `Home.isModified()` never became true in our shell at all (it's only set by
+  `HomeController$8`, reachable only via `HomeController.getView()`, which
+  threw). ADR-0010 makes `getView()` succeed, so `home.isModified()` *can* now
+  become true as a side effect — confirmed harmless, since the indicator
+  never reads it — but the "driven by our own listener, not `isModified()`"
+  rule here still holds and is exactly what `undoRedo.ts` does.
 - Exits are **not** guarded. No `beforeunload` prompt, no back-navigation
   interception: `beforeunload` is unreliable on Android Chrome, intercepting
   the back gesture in a one-history-entry app risks trapping the user on the

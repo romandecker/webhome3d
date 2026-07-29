@@ -202,6 +202,85 @@ declare module "sweethome3dts/SweetHome3D" {
     displayView(parentView: unknown): void;
   }
 
+  // setEnabled()/setUndoRedoName() are the only two calls this app's own
+  // undo/redo state (see undoRedo.ts) actually reads (per ADR-0010). But
+  // HomeController.getView() also unconditionally runs
+  // enableDefaultActions() on its first call (which additionally calls
+  // setActionEnabled()/setTransferEnabled()), and its addListeners()
+  // registers reactive listeners — e.g. on every home selection change, the
+  // same event our own selection strip already listens for — that call
+  // setEnabled() with dozens of unrelated ActionTypes and occasionally these
+  // other methods too. None of that is reachable from this app's UI (no
+  // menus, wizards, or dialogs for save/export/print/etc.), but the stub
+  // still needs every method to exist so those internal calls don't throw —
+  // hence the loosely-typed catch-all below.
+  export interface HomeView {
+    setEnabled(actionType: HomeView.ActionType, enabled: boolean): void;
+    setUndoRedoName(undoText: string | null, redoText: string | null): void;
+    attachView(...args: unknown[]): unknown;
+    confirmDeleteCatalogSelection(...args: unknown[]): unknown;
+    confirmExit(...args: unknown[]): unknown;
+    confirmOpenDamagedHome(...args: unknown[]): unknown;
+    confirmReplaceFurnitureLibrary(...args: unknown[]): unknown;
+    confirmReplaceLanguageLibrary(...args: unknown[]): unknown;
+    confirmReplacePlugin(...args: unknown[]): unknown;
+    confirmReplaceTexturesLibrary(...args: unknown[]): unknown;
+    confirmSave(...args: unknown[]): unknown;
+    confirmSaveNewerHome(...args: unknown[]): unknown;
+    detachView(...args: unknown[]): unknown;
+    exportToCSV(...args: unknown[]): unknown;
+    exportToOBJ(...args: unknown[]): unknown;
+    exportToSVG(...args: unknown[]): unknown;
+    getClipboardItems(...args: unknown[]): unknown;
+    invokeLater(...args: unknown[]): unknown;
+    isClipboardEmpty(...args: unknown[]): unknown;
+    printToPDF(...args: unknown[]): unknown;
+    setActionEnabled(...args: unknown[]): unknown;
+    setTransferEnabled(...args: unknown[]): unknown;
+    showAboutDialog(...args: unknown[]): unknown;
+    showActionTipMessage(...args: unknown[]): unknown;
+    showDeletedCamerasDialog(...args: unknown[]): unknown;
+    showError(...args: unknown[]): unknown;
+    showExportToCSVDialog(...args: unknown[]): unknown;
+    showExportToOBJDialog(...args: unknown[]): unknown;
+    showExportToSVGDialog(...args: unknown[]): unknown;
+    showImportFurnitureLibraryDialog(...args: unknown[]): unknown;
+    showImportLanguageLibraryDialog(...args: unknown[]): unknown;
+    showImportTexturesLibraryDialog(...args: unknown[]): unknown;
+    showMessage(...args: unknown[]): unknown;
+    showNewHomeFromExampleDialog(...args: unknown[]): unknown;
+    showOpenDialog(...args: unknown[]): unknown;
+    showPrintDialog(...args: unknown[]): unknown;
+    showPrintToPDFDialog(...args: unknown[]): unknown;
+    showSaveDialog(...args: unknown[]): unknown;
+    showStoreCameraDialog(...args: unknown[]): unknown;
+    showUpdatesMessage(...args: unknown[]): unknown;
+  }
+
+  // Ambient/type-only, like WallController.WallShape above: the real numeric
+  // enum (with ~150 members) lives in the vendored engine and is what
+  // actually flows through at runtime via the "sweethome3dts/" alias; only
+  // UNDO/REDO are ever compared by identity here, so only those two are
+  // declared.
+  export namespace HomeView {
+    enum ActionType {
+      UNDO,
+      REDO,
+    }
+  }
+
+  // Minimal surface of the vendored @flyskypie/j4ts-swingundo package's
+  // javax.swing.event.UndoableEditListener / javax.swing.undo.UndoableEditSupport
+  // (a straight Swing port) — declared narrowly here rather than pulling in
+  // that package's full ambient global namespace.
+  export interface UndoableEditListener {
+    undoableEditHappened(event: unknown): void;
+  }
+
+  export interface UndoableEditSupport {
+    addUndoableEditListener(listener: UndoableEditListener): void;
+  }
+
   // Furniture's own modify controller (ADR-0002): our view factory renders
   // the form, but this stays in charge of reading properties off the
   // selection and applying changes (coupled-field arithmetic, undo
@@ -232,6 +311,27 @@ declare module "sweethome3dts/SweetHome3D" {
   }
 
   export interface ViewFactory {
+    // Neither is ever displayed by this app (no furniture-catalog browser or
+    // furniture-list table UI exists here) — but implementing createHomeView
+    // (see below) makes HomeController.getView() succeed, which unlocks its
+    // addListeners()'s home selection listener, which reaches
+    // enableActionsBoundToSelection(), which unconditionally calls
+    // getFurnitureCatalogController().getView() and getFurnitureController().getView()
+    // on every future home selection change (identity-compared against
+    // focusedView, never invoked) — this app already changes home selection
+    // constantly (tap-to-select), so both must return *something* or every
+    // selection after the first undo/redo throws. See ADR-0010's
+    // "worth a sanity check once #21 lands" note — this is that check.
+    createFurnitureCatalogView(
+      catalog: unknown,
+      preferences: unknown,
+      controller: unknown,
+    ): EngineView;
+    createFurnitureView(
+      home: Home,
+      preferences: unknown,
+      controller: unknown,
+    ): EngineView;
     createPlanView(
       home: Home,
       preferences: unknown,
@@ -267,6 +367,14 @@ declare module "sweethome3dts/SweetHome3D" {
       preferences: unknown,
       controller: unknown,
     ): DialogView;
+    // Lazily invoked by HomeController.getView() the first time it's called
+    // (see ADR-0010) — until this is implemented, HomeController.undo()/
+    // redo() throw, since both call getView() unconditionally.
+    createHomeView(
+      home: Home,
+      preferences: unknown,
+      controller: HomeController,
+    ): HomeView;
   }
 
   export class HomeController {
@@ -279,6 +387,16 @@ declare module "sweethome3dts/SweetHome3D" {
     );
     getPlanController(): PlanController;
     getHomeController3D(): HomeController3D;
+    // Forces the lazy ViewFactory.createHomeView() call (see mountViewer.ts)
+    // and registers the vendor's own UndoableEditSupport listener that keeps
+    // undo/redo enablement current after every future edit.
+    getView(): HomeView;
+    getUndoableEditSupport(): UndoableEditSupport;
+    // Both throw today unless createHomeView is implemented (see ADR-0001,
+    // ADR-0010): each ends by calling getView().setEnabled(...)/
+    // setUndoRedoName(...) to report the new undo/redo state.
+    undo(): void;
+    redo(): void;
   }
 }
 
