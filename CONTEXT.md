@@ -47,3 +47,11 @@ favor of the raw point under the pin, and always resets to on when
 Measurement mode is (re-)entered.
 _Avoid_: Dimension line (a real, persisted plan object — see the neutralised
 types in ADR-0002), ruler, measure tool
+
+**Aerial view**:
+The top-down, orbiting camera (engine's `TopCamera`).
+_Avoid_: Bird's-eye view, top-down view, plan camera
+
+**Visitor view**:
+The first-person, walk-through camera (engine's `ObserverCamera`).
+_Avoid_: Walk mode, first-person view, observer view, FPS view
