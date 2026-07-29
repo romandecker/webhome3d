@@ -14,6 +14,15 @@ export interface MeasurementOverlayRenderInput {
   readonly startPx: OverlayPoint | null;
   /** Confirmed end point (complete only) — during placing-end the moving endpoint is the pin, not this. */
   readonly endPx: OverlayPoint | null;
+  /**
+   * The resolved (possibly snapped, see issue #27) point that would be
+   * captured if confirmed right now, reprojected to screen space every
+   * frame. Coincides with the fixed screen-center pin when unsnapped, and
+   * moves to the snapped geometry corner otherwise. Null while not placing.
+   */
+  readonly candidatePx: OverlayPoint | null;
+  /** Current snap-toggle state while placing; null while not placing. */
+  readonly snapEnabled: boolean | null;
 }
 
 /**
@@ -31,10 +40,13 @@ export class MeasurementOverlay extends HTMLElement {
   #lineEl!: SVGLineElement;
   #startMarkerEl!: SVGCircleElement;
   #endMarkerEl!: SVGCircleElement;
+  #candidateMarkerEl!: SVGCircleElement;
   #labelEl!: HTMLElement;
   #controlsEl!: HTMLElement;
   #confirmButton!: HTMLButtonElement;
   #cancelButton!: HTMLButtonElement;
+  #snapCheckbox!: HTMLInputElement;
+  #snapToggleEl!: HTMLElement;
 
   connectedCallback(): void {
     this.innerHTML = `
@@ -73,6 +85,15 @@ export class MeasurementOverlay extends HTMLElement {
           stroke-width: 1;
         }
         .measurement-overlay__marker.is-hidden {
+          display: none;
+        }
+        .measurement-overlay__candidate-marker {
+          fill: none;
+          stroke: #ff9800;
+          stroke-width: 2;
+          stroke-dasharray: 3 2;
+        }
+        .measurement-overlay__candidate-marker.is-hidden {
           display: none;
         }
         .measurement-overlay__pin {
@@ -130,16 +151,33 @@ export class MeasurementOverlay extends HTMLElement {
         .measurement-overlay__cancel {
           background: #555;
         }
+        .measurement-overlay__snap-toggle {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          font-size: 13px;
+          background: #222;
+          padding: 8px 12px;
+          border-radius: 4px;
+        }
+        .measurement-overlay__snap-toggle.is-hidden {
+          display: none;
+        }
       </style>
       <div class="measurement-overlay is-hidden">
         <svg class="measurement-overlay__svg">
           <line class="measurement-overlay__line is-hidden" />
           <circle class="measurement-overlay__marker measurement-overlay__start-marker is-hidden" r="5" />
           <circle class="measurement-overlay__marker measurement-overlay__end-marker is-hidden" r="5" />
+          <circle class="measurement-overlay__candidate-marker is-hidden" r="8" />
         </svg>
         <div class="measurement-overlay__pin is-hidden">✕</div>
         <div class="measurement-overlay__label is-hidden"></div>
         <div class="measurement-overlay__controls is-hidden">
+          <label class="measurement-overlay__snap-toggle">
+            <input type="checkbox" class="measurement-overlay__snap-checkbox" />
+            Snap
+          </label>
           <button type="button" class="measurement-overlay__confirm">Confirm</button>
           <button type="button" class="measurement-overlay__cancel">Cancel</button>
         </div>
@@ -150,16 +188,22 @@ export class MeasurementOverlay extends HTMLElement {
     this.#lineEl = this.#require(".measurement-overlay__line");
     this.#startMarkerEl = this.#require(".measurement-overlay__start-marker");
     this.#endMarkerEl = this.#require(".measurement-overlay__end-marker");
+    this.#candidateMarkerEl = this.#require(".measurement-overlay__candidate-marker");
     this.#labelEl = this.#require(".measurement-overlay__label");
     this.#controlsEl = this.#require(".measurement-overlay__controls");
     this.#confirmButton = this.#require(".measurement-overlay__confirm");
     this.#cancelButton = this.#require(".measurement-overlay__cancel");
+    this.#snapCheckbox = this.#require(".measurement-overlay__snap-checkbox");
+    this.#snapToggleEl = this.#require(".measurement-overlay__snap-toggle");
 
     this.#confirmButton.addEventListener("click", () => {
       this.dispatchEvent(new CustomEvent("confirm", { bubbles: true }));
     });
     this.#cancelButton.addEventListener("click", () => {
       this.dispatchEvent(new CustomEvent("cancel", { bubbles: true }));
+    });
+    this.#snapCheckbox.addEventListener("change", () => {
+      this.dispatchEvent(new CustomEvent("toggle-snap", { bubbles: true }));
     });
   }
 
@@ -173,7 +217,7 @@ export class MeasurementOverlay extends HTMLElement {
   }
 
   render(input: MeasurementOverlayRenderInput): void {
-    const { placing, liveDistanceText, startPx, endPx } = input;
+    const { placing, liveDistanceText, startPx, endPx, candidatePx, snapEnabled } = input;
 
     this.#controlsEl.classList.toggle("is-hidden", placing === null);
     this.#require(".measurement-overlay__pin").classList.toggle("is-hidden", placing === null);
@@ -184,6 +228,15 @@ export class MeasurementOverlay extends HTMLElement {
         : placing === "end"
           ? `Pan to the end point, then Confirm${liveDistanceText ? ` — ${liveDistanceText}` : ""}`
           : "";
+
+    this.#snapToggleEl.classList.toggle("is-hidden", placing === null);
+    this.#snapCheckbox.checked = snapEnabled ?? false;
+
+    this.#candidateMarkerEl.classList.toggle("is-hidden", candidatePx === null);
+    if (candidatePx) {
+      this.#candidateMarkerEl.setAttribute("cx", String(candidatePx.x));
+      this.#candidateMarkerEl.setAttribute("cy", String(candidatePx.y));
+    }
 
     this.#startMarkerEl.classList.toggle("is-hidden", startPx === null);
     if (startPx) {
@@ -197,7 +250,7 @@ export class MeasurementOverlay extends HTMLElement {
       this.#endMarkerEl.setAttribute("cy", String(endPx.y));
     }
 
-    const movingEndPx = placing === "end" ? this.#centerPx() : null;
+    const movingEndPx = placing === "end" ? candidatePx : null;
     const lineEndPx = endPx ?? movingEndPx;
     const showLine = startPx !== null && lineEndPx !== null;
     this.#lineEl.classList.toggle("is-hidden", !showLine);
@@ -207,11 +260,6 @@ export class MeasurementOverlay extends HTMLElement {
       this.#lineEl.setAttribute("x2", String(lineEndPx.x));
       this.#lineEl.setAttribute("y2", String(lineEndPx.y));
     }
-  }
-
-  #centerPx(): OverlayPoint {
-    const rect = this.#rootEl.getBoundingClientRect();
-    return { x: rect.width / 2, y: rect.height / 2 };
   }
 
   #require<T extends Element>(selector: string): T {

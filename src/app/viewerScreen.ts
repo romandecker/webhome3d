@@ -34,12 +34,15 @@ import type { LengthUnitValue } from "sweethome3dts/LengthUnit";
 import {
   cancelMeasurement,
   confirmMeasurementPoint,
+  DEFAULT_SNAP_THRESHOLD_CM,
   exitMeasurement,
   formatMeasurementFinalDistance,
   formatMeasurementLiveDistance,
   idleMeasurement,
   measureAgain,
+  resolveMeasurementPoint,
   startMeasurement,
+  toggleSnap,
   updateMeasurementCandidate,
   type MeasurementState,
 } from "../engine/measurementModel.ts";
@@ -241,6 +244,9 @@ export class PlanViewerScreen extends HTMLElement {
     });
     this.#measurementOverlay.addEventListener("cancel", () => {
       this.#advanceMeasurement(cancelMeasurement(this.#measurementState));
+    });
+    this.#measurementOverlay.addEventListener("toggle-snap", () => {
+      this.#measurementState = toggleSnap(this.#measurementState);
     });
     this.#measurementBar.addEventListener("measure-again", () => {
       this.#advanceMeasurement(measureAgain(this.#measurementState));
@@ -532,8 +538,9 @@ export class PlanViewerScreen extends HTMLElement {
 
   /**
    * Runs every frame while Measurement mode is active: re-reads the world
-   * point under the fixed screen-center pin (no snapping — see issue #26)
-   * and reprojects already-confirmed points back to pixels, so the drawn
+   * point under the fixed screen-center pin, resolves it against snap
+   * geometry (#27) unless the tool's own toggle has snapping off, and
+   * reprojects it plus already-confirmed points back to pixels, so the drawn
    * line keeps tracking further panning/zooming even after completion.
    */
   #measurementTick(): void {
@@ -548,7 +555,13 @@ export class PlanViewerScreen extends HTMLElement {
     const worldY = mounted.planView.convertYPixelToModel(centerY);
 
     if (state.status === "placing-start" || state.status === "placing-end") {
-      this.#measurementState = updateMeasurementCandidate(state, { x: worldX, y: worldY });
+      const resolved = resolveMeasurementPoint(
+        { x: worldX, y: worldY },
+        mounted.home,
+        state.snapEnabled,
+        DEFAULT_SNAP_THRESHOLD_CM,
+      );
+      this.#measurementState = updateMeasurementCandidate(state, resolved);
     }
 
     const current = this.#measurementState;
@@ -566,6 +579,13 @@ export class PlanViewerScreen extends HTMLElement {
             y: mounted.planView.convertYModelToPixel(current.end.y),
           }
         : null;
+    const candidatePx =
+      (current.status === "placing-start" || current.status === "placing-end") && current.candidate
+        ? {
+            x: mounted.planView.convertXModelToPixel(current.candidate.x),
+            y: mounted.planView.convertYModelToPixel(current.candidate.y),
+          }
+        : null;
     const placing =
       current.status === "placing-start" ? "start" : current.status === "placing-end" ? "end" : null;
 
@@ -574,6 +594,9 @@ export class PlanViewerScreen extends HTMLElement {
       liveDistanceText: formatMeasurementLiveDistance(current, this.#settings.unit),
       startPx,
       endPx,
+      candidatePx,
+      snapEnabled:
+        current.status === "placing-start" || current.status === "placing-end" ? current.snapEnabled : null,
     });
   }
 
