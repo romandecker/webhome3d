@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
@@ -7,7 +8,26 @@ const vendorSrc = fileURLToPath(
   new URL("./vendor/sweethome3dts/src", import.meta.url),
 );
 
+function readGitSha(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      encoding: "utf8",
+    }).trim();
+  } catch {
+    // No .git available (e.g. a source-only deploy artifact) — not worth
+    // failing the build over a version label.
+    return "unknown";
+  }
+}
+
 export default defineConfig({
+  // Baked into buildInfo.ts as a corner version label — see its own doc
+  // comment for why. Evaluated once per `vite`/`vite build`/`vitest`
+  // process start, not per request.
+  define: {
+    __BUILD_SHA__: JSON.stringify(readGitSha()),
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+  },
   plugins: [
     syncVendorResourcesPlugin(),
     // App-shell half of the PWA offline story (see issue #8) — precaches

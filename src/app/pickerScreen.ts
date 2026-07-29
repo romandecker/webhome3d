@@ -1,3 +1,4 @@
+import { BUILD_INFO, formatBuildInfo } from "./buildInfo.ts";
 import { isGoogleDriveConfigured } from "./googleDriveConfig.ts";
 import { getAccessToken } from "./driveAuth.ts";
 import { searchDriveFiles, type DriveSearchResult } from "./driveBrowser.ts";
@@ -137,6 +138,15 @@ export class FilePickerScreen extends HTMLElement {
           border-radius: 0.4rem;
           box-sizing: border-box;
         }
+        .picker__build-info {
+          position: fixed;
+          right: 0.4rem;
+          bottom: 0.3rem;
+          margin: 0;
+          font-size: 0.65rem;
+          color: #bbb;
+          pointer-events: none;
+        }
       </style>
       <div class="picker">
         <h1>webhome3d</h1>
@@ -161,6 +171,7 @@ export class FilePickerScreen extends HTMLElement {
         </div>
         <p class="picker__status" hidden></p>
       </div>
+      <p class="picker__build-info">${escapeHtml(formatBuildInfo(BUILD_INFO))}</p>
     `;
 
     this.#homeEl = this.#require(".picker__home");
