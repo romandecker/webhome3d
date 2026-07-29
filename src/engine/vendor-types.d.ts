@@ -145,7 +145,10 @@ declare module "sweethome3dts/SweetHome3D" {
   export class DimensionLine {}
   export class Label {}
   export class Compass {}
-  export class ObserverCamera {}
+  // Opaque: compared only by identity against Home#getTopCamera()/
+  // getObserverCamera() to tell which camera is currently active (#3).
+  export class Camera {}
+  export class ObserverCamera extends Camera {}
 
   // Opaque: home selection is heterogeneous across every selectable type
   // above — narrow it via `instanceof`, never by reading properties off it
@@ -173,10 +176,19 @@ declare module "sweethome3dts/SweetHome3D" {
     getSelectedItems(): Selectable[];
     setSelectedItems(items: Selectable[]): void;
     addSelectionListener(listener: SelectionListener): void;
+    // Identity-compared against getTopCamera() to tell which camera is
+    // active (#3) — the file's own saved camera is the source of truth on
+    // load, not a forced default.
+    getCamera(): Camera;
+    getTopCamera(): Camera;
   }
 
   export class HomeController3D {
     getView(): EngineView;
+    // Swaps home.setCamera() to the top/observer camera, resuming that
+    // camera's own last-saved position/orientation (#3).
+    viewFromTop(): void;
+    viewFromObserver(): void;
   }
 
   export class PlanController {
