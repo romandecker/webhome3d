@@ -61,6 +61,7 @@ export class PlanViewerScreen extends HTMLElement {
   #planEl!: HTMLElement;
   #view3DEl!: HTMLElement;
   #toggleButton!: HTMLButtonElement;
+  #cameraButton!: HTMLButtonElement;
   #settingsDialog!: SettingsDialog;
   #selectionStrip!: SelectionStrip;
   #undoRedoControl!: UndoRedoControl;
@@ -149,6 +150,9 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer__scratch-indicator.is-hidden {
           display: none;
         }
+        .viewer__camera.is-hidden {
+          display: none;
+        }
         .viewer__plan,
         .viewer__3d {
           position: absolute;
@@ -189,6 +193,7 @@ export class PlanViewerScreen extends HTMLElement {
           <span class="viewer__scratch-indicator is-hidden">✎ Scratch edits — lost on reload</span>
           <button type="button" class="viewer__settings" title="Settings">⚙</button>
           <button type="button" class="viewer__measure" title="Measure">📏</button>
+          <button type="button" class="viewer__camera is-hidden" title="Switch to Visitor view">Visitor</button>
           <button type="button" class="viewer__toggle">3D</button>
         </div>
         <div id="home-plan" class="viewer__plan"></div>
@@ -210,6 +215,7 @@ export class PlanViewerScreen extends HTMLElement {
     this.#planEl = this.#require("#home-plan");
     this.#view3DEl = this.#require("#home-3d-view");
     this.#toggleButton = this.#require<HTMLButtonElement>(".viewer__toggle");
+    this.#cameraButton = this.#require<HTMLButtonElement>(".viewer__camera");
     this.#settingsDialog = this.#require("settings-dialog");
     this.#selectionStrip = this.#require("selection-strip");
     this.#undoRedoControl = this.#require("undo-redo-control");
@@ -225,6 +231,17 @@ export class PlanViewerScreen extends HTMLElement {
     });
     this.#toggleButton.addEventListener("click", () => {
       this.#setMode(this.#mode === "2d" ? "3d" : "2d");
+    });
+    this.#cameraButton.addEventListener("click", () => {
+      const mounted = this.#mounted;
+      if (!mounted) return;
+      const home3DController = mounted.controller.getHomeController3D();
+      if (this.#isAerialView(mounted)) {
+        home3DController.viewFromObserver();
+      } else {
+        home3DController.viewFromTop();
+      }
+      this.#updateCameraButton();
     });
     this.#require(".viewer__settings").addEventListener("click", () => {
       this.#settingsDialog.open(this.#settings, (next) => {
@@ -319,6 +336,7 @@ export class PlanViewerScreen extends HTMLElement {
         });
         this.#updateScratchIndicator();
         this.#updateUndoRedoControl();
+        this.#updateCameraButton();
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
@@ -448,11 +466,30 @@ export class PlanViewerScreen extends HTMLElement {
     this.#planEl.classList.toggle("is-hidden", mode !== "2d");
     this.#view3DEl.classList.toggle("is-hidden", mode !== "3d");
     this.#toggleButton.textContent = mode === "2d" ? "3D" : "2D";
+    this.#cameraButton.classList.toggle("is-hidden", mode !== "3d");
     // PlanComponent/HomeComponent3D only recompute their canvas size on a
     // window "resize" event (see their windowResizeListener); a CSS
     // display:none -> visible toggle alone leaves a just-shown view's canvas
     // stuck at the zero size it had while hidden.
     window.dispatchEvent(new Event("resize"));
+  }
+
+  #isAerialView(mounted: MountedViewer): boolean {
+    return mounted.home.getCamera() === mounted.home.getTopCamera();
+  }
+
+  /**
+   * Button label/title show the camera you'd switch *to* (mirrors
+   * #setMode's 2D/3D toggle) — read fresh from home.getCamera() rather than
+   * tracked local state, since the file's own saved camera (issue #3) is the
+   * source of truth on load, not a forced default.
+   */
+  #updateCameraButton(): void {
+    const mounted = this.#mounted;
+    if (!mounted) return;
+    const isAerial = this.#isAerialView(mounted);
+    this.#cameraButton.textContent = isAerial ? "Visitor" : "Aerial";
+    this.#cameraButton.title = isAerial ? "Switch to Visitor view" : "Switch to Aerial view";
   }
 
   /**
