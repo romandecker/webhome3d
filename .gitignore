@@ -4,3 +4,8 @@ dist/
 .history/
 *.log
 .DS_Store
+
+# Synced from vendor/sweethome3dts by src/build/syncVendorResources.ts
+# at build/dev time — not committed, always mirrors the checked-out submodule.
+public/lib/resources/patterns/
+public/lib/resources/cursors/
