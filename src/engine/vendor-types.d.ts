@@ -157,12 +157,45 @@ declare module "sweethome3dts/SweetHome3D" {
 
   export class PlanController {
     getView(): EngineView;
+    // A no-op unless the controller's current state overrides it with a
+    // real implementation (PlanController.ControllerState.zoom's base is a
+    // no-op; AbstractModeChangeState.zoom and PanningState.zoom in
+    // vendor/sweethome3dts/src/SweetHome3D.ts are the two that actually call
+    // setScale()) — callers driving zoom programmatically (touch pinch,
+    // trackpad) must first call escape() to guarantee landing back in a
+    // zoom-capable state (see attachPinchZoomFix in mountViewer.ts).
     zoom(factor: number): void;
     // Dispatches to modifySelectedFurniture()/modifySelectedWalls()/etc.
     // based on the current single selection's concrete type (see ADR-0002);
     // reused directly by the selection strip's tap handler so it shares the
     // exact gesture double-tap already routes through.
     modifySelectedItem(): void;
+    getMode(): PlanController.Mode;
+    setMode(mode: PlanController.Mode): void;
+    // Cancels whatever modification/drag the current state has in progress
+    // and returns to the default SelectionState (see e.g.
+    // SelectionMoveState.escape() in SweetHome3D.ts) — the vendor's own
+    // touch handling already relies on this to recover when a second finger
+    // arrives mid-gesture.
+    escape(): void;
+  }
+
+  export namespace PlanController {
+    class Mode {
+      private constructor();
+    }
+    namespace Mode {
+      // JSweet-transpiled lazy statics: the plain PlanController.Mode.PANNING
+      // property is left undefined until one of these accessors runs for the
+      // first time anywhere in the app (see AbstractModeChangeState.setMode's
+      // own internal comparisons, which call these, not the bare property).
+      // Our minimal app never builds the vendor's full menu/toolbar UI, which
+      // is what triggers this initialization in the vendor's own reference
+      // app — so these must be called explicitly instead of reading the
+      // static fields directly.
+      function SELECTION_$LI$(): PlanController.Mode;
+      function PANNING_$LI$(): PlanController.Mode;
+    }
   }
 
   export interface DialogView {
@@ -464,6 +497,15 @@ declare module "sweethome3dts/PlanComponent" {
     repaint(): void;
     moveView(dx: number, dy: number): void;
     convertPixelToLength(pixel: number): number;
+    convertXPixelToModel(x: number): number;
+    convertYPixelToModel(y: number): number;
+    convertXModelToPixel(x: number): number;
+    convertYModelToPixel(y: number): number;
+    // Hides the vendor's own long-touch ("hold to simulate Shift") visual
+    // feedback and clears its own pending animation post-task — see
+    // attachPinchZoomFix in mountViewer.ts for why this needs to be called
+    // explicitly. Args are accepted but unused by the implementation.
+    stopLongTouchAnimation(x?: number, y?: number): void;
 
     // Internal members below are not part of the engine's public API — they
     // exist here only because backgroundImageOverride.ts fully replaces
@@ -499,5 +541,6 @@ declare module "sweethome3dts/HomeComponent3D" {
     );
     getHTMLElement(): HTMLElement;
     dispose(): void;
+    updateViewPlatformTransform(camera: unknown, updateWithAnimation: boolean): void;
   }
 }

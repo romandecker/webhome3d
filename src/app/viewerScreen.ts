@@ -121,6 +121,13 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer__plan {
           background-color: #fff;
         }
+        .viewer__3d {
+          /* Matches the vendor engine's own embeddings (e.g.
+             vendor/sweethome3dts/test/display3DView.html): without this the
+             browser intercepts touch drag/pinch as a page scroll/zoom before
+             HomeComponent3D's own touch listeners ever see it. */
+          touch-action: none;
+        }
         .viewer__plan.has-selection-strip,
         .viewer__3d.has-selection-strip {
           height: calc(100% - 32px - ${SELECTION_STRIP_HEIGHT_PX}px);
@@ -143,7 +150,7 @@ export class PlanViewerScreen extends HTMLElement {
           <button type="button" class="viewer__toggle">3D</button>
         </div>
         <div id="home-plan" class="viewer__plan"></div>
-        <canvas id="home-3d-view" class="viewer__3d is-hidden"></canvas>
+        <canvas id="home-3d-view" class="viewer__3d is-hidden" tabindex="1"></canvas>
         <selection-strip></selection-strip>
         <undo-redo-control></undo-redo-control>
       </div>
