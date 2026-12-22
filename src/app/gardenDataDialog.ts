@@ -10,6 +10,8 @@ export interface GardenDataMessage {
   /** Buttons besides the one that only closes. */
   actions?: { label: string; run: () => void }[];
   closeLabel?: string;
+  /** The actions answer a question, so they are the green buttons. */
+  question?: boolean;
 }
 
 export class GardenDataDialog extends HTMLElement {
@@ -97,7 +99,7 @@ export class GardenDataDialog extends HTMLElement {
     };
     const actions = message.actions ?? [];
     // With a question, the action is the green button. Undo after success is not.
-    const question = message.closeLabel === "Cancel";
+    const question = message.question === true;
     button(message.closeLabel ?? "Close", !question);
     for (const action of actions) button(action.label, question, action.run);
 

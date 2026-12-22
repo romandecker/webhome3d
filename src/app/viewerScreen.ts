@@ -77,8 +77,6 @@ import { cacheGardenFiles } from "./gardenCache.ts";
 import type { GardenDataDialog } from "./gardenDataDialog.ts";
 import "./gardenDataDialog.ts";
 import { setPropertyUndoably } from "../engine/propertyEdit.ts";
-import { GARDEN_DATA_PROPERTY, indexPlan, listPlanObjects } from "../garden/gardenProperty.ts";
-import { checkImport, exportFileName, exportText, MAX_IMPORT_BYTES } from "../garden/gardenTransfer.ts";
 
 type ViewMode = "2d" | "3d" | "garden";
 
@@ -141,6 +139,8 @@ export class PlanViewerScreen extends HTMLElement {
   #isMac = /Mac|iPhone|iPod|iPad/.test(navigator.platform || navigator.userAgent);
   #handleKeydown = (event: KeyboardEvent): void => {
     if (isEditableElementFocused(document.activeElement)) return;
+    // An edit behind an open dialog would change what the dialog is about.
+    if (this.querySelector("dialog[open]")) return;
     const undoRedo = this.#mounted?.undoRedo;
     if (!undoRedo) return;
 
@@ -1103,7 +1103,7 @@ export class PlanViewerScreen extends HTMLElement {
       if (visit !== this.#gardenVisit) return;
       cacheGardenFiles();
       const actions = {
-        exportData: () => this.#exportGardenData(),
+        exportData: () => void this.#exportGardenData(),
         importData: () => this.#gardenFileInput.click(),
         undo: () => this.#undo(),
         redo: () => this.#redo(),
@@ -1147,7 +1147,11 @@ export class PlanViewerScreen extends HTMLElement {
     void this.#openGardenView();
   }
 
-  #exportGardenData(): void {
+  async #exportGardenData(): Promise<void> {
+    // Loaded with Garden view, so that the other views do not load garden code.
+    const { exportFileName, exportText, GARDEN_DATA_PROPERTY, listPlanObjects } = await import(
+      "../garden/gardenView.ts"
+    );
     const home = this.#home;
     if (!home) return;
     const stored = home.getProperty(GARDEN_DATA_PROPERTY);
@@ -1174,6 +1178,7 @@ export class PlanViewerScreen extends HTMLElement {
 
   /** Reads the file and lists all problems before it changes the plan. */
   async #importGardenData(file: File): Promise<void> {
+    const { checkImport, GARDEN_DATA_PROPERTY, indexPlan, MAX_IMPORT_BYTES } = await import("../garden/gardenView.ts");
     const rejected = (errors: string[]): void =>
       this.#gardenDataDialog.open({
         title: "Not imported",
@@ -1193,7 +1198,14 @@ export class PlanViewerScreen extends HTMLElement {
     }
     const home = this.#home;
     if (!home || !this.isConnected) return;
-    const check = checkImport(text, indexPlan(home), home.getProperty(GARDEN_DATA_PROPERTY));
+    let check: ReturnType<typeof checkImport>;
+    try {
+      check = checkImport(text, indexPlan(home), home.getProperty(GARDEN_DATA_PROPERTY));
+    } catch (error) {
+      // For example a stack overflow, from values that are nested very deeply.
+      rejected([`The file cannot be read: ${error instanceof Error ? error.message : String(error)}`]);
+      return;
+    }
     if (!check.ok) {
       rejected(check.errors);
     } else if (check.unchanged) {
@@ -1207,19 +1219,20 @@ export class PlanViewerScreen extends HTMLElement {
         title: "Import with warnings?",
         text: ["The plan did not change yet. The app ignores what it does not know."],
         warnings: check.warnings,
-        actions: [{ label: "Import", run: () => this.#applyGardenData(check.value) }],
+        actions: [{ label: "Import", run: () => this.#applyGardenData(GARDEN_DATA_PROPERTY, check.value) }],
         closeLabel: "Cancel",
+        question: true,
       });
     } else {
-      this.#applyGardenData(check.value);
+      this.#applyGardenData(GARDEN_DATA_PROPERTY, check.value);
     }
   }
 
-  #applyGardenData(value: string): void {
+  #applyGardenData(property: string, value: string): void {
     const home = this.#home;
     const mounted = this.#mounted;
     if (!home || !mounted) return;
-    setPropertyUndoably(mounted.controller.getUndoableEditSupport(), home, GARDEN_DATA_PROPERTY, value);
+    setPropertyUndoably(mounted.controller.getUndoableEditSupport(), home, property, value);
     this.#reloadGardenView();
     this.#gardenDataDialog.open({
       title: "Garden data imported",

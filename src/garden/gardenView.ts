@@ -88,6 +88,10 @@ export interface GardenView {
   dispose(): void;
 }
 
+// The app takes these from here, so that they load together with Garden view.
+export { GARDEN_DATA_PROPERTY, indexPlan, listPlanObjects } from "./gardenProperty.ts";
+export { checkImport, exportFileName, exportText, MAX_IMPORT_BYTES } from "./gardenTransfer.ts";
+
 /** Furniture that is flatter than this marks a place in the plan. In cm. */
 const MARKING_PIECE_HEIGHT = 2;
 const CHILD_EYE_HEIGHT_CM = 100;

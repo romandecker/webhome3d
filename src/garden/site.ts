@@ -118,7 +118,7 @@ function roofsOf(plan: PlanModel, data: GardenData | null): Roof[] {
   return roofs;
 }
 
-/** True if furniture above the walls covers most of the building, for example a pitched roof. */
+/** True if furniture up at the top of the walls covers most of the building, for example a pitched roof. */
 function hasOwnRoof(plan: PlanModel, outline: Point[], floor: number, wallTop: number): boolean {
   const above = plan.pieces.filter((piece) => {
     const bottom = piece.levelElevation + piece.elevation;

@@ -4,8 +4,8 @@ import type { Home, UndoableEditSupport } from "sweethome3dts/SweetHome3D";
 type EditClass = new () => { undo(): void; redo(): void };
 
 /**
- * Sets a property of the plan as one edit of the plan's undo stack, so that
- * undo, redo, the modified note and Save treat it as any other edit.
+ * Sets a property of the plan as one edit of the undo stack. So undo, redo and
+ * Save work as for any other edit.
  */
 export function setPropertyUndoably(
   support: UndoableEditSupport,

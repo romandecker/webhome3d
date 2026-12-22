@@ -78,7 +78,8 @@ the first viewpoint. The month and time sliders change this.
 ### Plans without garden data
 
 The scene has a flat lawn, a simple flat roof, sun and seasons. A building
-gets no flat roof if furniture above its walls covers more than half of it. So a
+gets no flat roof if furniture that reaches the top of its walls covers more
+than half of it. So a
 pitched roof that is furniture stays as it is. The app estimates
 the plot from the size of the plan. The stage switch is hidden. There are no
 invented neighbour houses.
@@ -170,10 +171,10 @@ with the same data as the plan changes nothing. A plan from a local file has no
 Save, so the import is lost when the plan closes. The exported file is a working
 copy. You can delete it after you save.
 
-A plan without garden data exports a start file. It has an empty `objects` field
-and the field `planObjects`, with the IDs and names of rooms and furniture, and
-the IDs and ends of walls. Copy the IDs that you need into `objects`, `roofs` or
-`facades`. The app ignores `planObjects`, so you can delete it.
+A plan without garden data exports a start file. Its `objects` field is empty.
+The field `planObjects` lists the IDs and names of rooms and furniture. It also
+lists the IDs and ends of walls. Copy the IDs that you need into `objects`,
+`roofs` or `facades`. The app ignores `planObjects`, so you can delete it.
 
 If the stored data is not readable JSON, the export holds the stored text as it
 is. So you can repair it.

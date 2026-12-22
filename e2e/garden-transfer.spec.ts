@@ -142,6 +142,9 @@ test("an import shows at once, marks the plan as modified, and undo restores the
   await importFile(page, JSON.stringify(changed));
   await press(page, "Import");
   await expect(page.locator(DIALOG)).toContainText("The import is lost when you close the plan");
+  // Keys do not change the plan behind a dialog.
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+Z" : "Control+Z");
+  await expect(page.locator(NOTE)).toBeVisible();
   await press(page, "OK");
   await gardenReady(page);
   expect(await view(page)).toMatchObject({
