@@ -211,6 +211,10 @@ export function createOverlay(container: HTMLElement, options: OverlayOptions, h
   dialog.append(
     dialogClose,
     element("h2", undefined, "How Garden view works"),
+    childButton,
+    element("h3", undefined, "Garden data"),
+    element("p", undefined, "Export the data as a JSON file, change it, and import it again."),
+    dataActions,
     element(
       "p",
       undefined,
@@ -225,10 +229,6 @@ export function createOverlay(container: HTMLElement, options: OverlayOptions, h
         "N shows the names, Esc frees the mouse.",
     ),
     element("p", undefined, "The sun stands where it stands at the place of the plan in the chosen month and time."),
-    childButton,
-    element("h3", undefined, "Garden data"),
-    element("p", undefined, "Export the data as a JSON file, change it, and import it again."),
-    dataActions,
     element(
       "small",
       undefined,
