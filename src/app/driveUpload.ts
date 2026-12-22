@@ -31,7 +31,7 @@ export async function uploadDriveFile(
     body: content,
   });
 
-  assertOkDriveResponse(response, fileId, "upload");
+  await assertOkDriveResponse(response, fileId, "upload");
   return response.json() as Promise<DriveWriteResult>;
 }
 
@@ -67,6 +67,6 @@ export async function createDriveFile(
     body,
   });
 
-  assertOkDriveResponse(response, null, "create");
+  await assertOkDriveResponse(response, null, "create");
   return response.json() as Promise<{ id: string } & DriveWriteResult>;
 }

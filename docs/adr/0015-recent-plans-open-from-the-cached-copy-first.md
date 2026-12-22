@@ -4,7 +4,7 @@ Today a tap on a recent plan always downloads the full file from Drive. The
 cached copy is used only when the device is offline. Plans can be large: one real
 plan is 59 MB uncompressed and 15 MB compressed. This is slow on a phone.
 
-Status: accepted, not built yet.
+Status: accepted.
 
 ## Decisions
 
@@ -33,8 +33,13 @@ again.
   works. It compares Drive with the version that the user opened.
 - The user can see an older version for a short time. The app must show this
   state clearly.
-- This changes the rule in `pickerScreen.ts` that a cached copy has no Drive
-  provenance.
+- A cached copy has Drive provenance. Only a cached entry from an older build,
+  opened offline, has none.
+- A download reads `modifiedTime` before the bytes. The stored value is then
+  never newer than the bytes.
+- The sign-in script loads with the picker if Recent has entries. A large
+  cached plan can block the page, and then a late sign-in popup is blocked.
+- "Save my edits as a new file" adds the new file to Recent and to the cache.
 - If sign-in fails or is cancelled, the plan stays open. The app shows that it
   could not check for a newer version.
 - "Save and compress" in desktop SweetHome3D also makes the download smaller. It

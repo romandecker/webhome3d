@@ -11,25 +11,67 @@ export class DriveFileNotFoundError extends Error {
 }
 
 /**
- * Shared status-check for every plain-fetch call against the Drive REST API
- * (download, metadata, upload, create) — for a call scoped to an existing
- * `fileId`, a 404/403 always means "this file is gone or we lost access to
- * it" (see DriveFileNotFoundError); pass `null` for calls with no existing
- * file to be missing (e.g. `files.create`), where a 403 means something
- * else entirely (no permission to create, not "not found") and falls
- * through to the generic failure below, labelled with the caller's own
- * operation name.
+ * The 403 reasons that mean the user cannot open this file. Drive also sends
+ * 403 for rate and quota limits, so any other reason is a failure that can
+ * pass. See https://developers.google.com/workspace/drive/api/guides/handle-errors
  */
-export function assertOkDriveResponse(
+const NO_ACCESS_REASONS = new Set(["appNotAuthorizedToFile", "insufficientFilePermissions"]);
+
+const LIMIT_REASONS = new Set([
+  "dailyLimitExceeded",
+  "rateLimitExceeded",
+  "sharingRateLimitExceeded",
+  "userRateLimitExceeded",
+]);
+
+export type DriveOperation = "download" | "metadata fetch" | "upload" | "create";
+
+/**
+ * Shared status check for the Drive REST calls on one file (download,
+ * metadata, upload, create). Await it: it reads the body of a 403.
+ *
+ * A call on an existing `fileId` throws DriveFileNotFoundError for a 404, or
+ * for a read that gets a 403 with a no-access reason. An upload never does so
+ * on a 403: a user who may only read the file gets
+ * `insufficientFilePermissions` there. Pass `null` for calls with no existing
+ * file (`files.create`).
+ */
+export async function assertOkDriveResponse(
   response: Response,
   fileId: string | null,
-  operation: string,
-): void {
-  if (fileId !== null && (response.status === 404 || response.status === 403)) {
+  operation: DriveOperation,
+): Promise<void> {
+  if (response.ok) return;
+  if (fileId !== null && response.status === 404) {
     throw new DriveFileNotFoundError(fileId);
   }
-  if (!response.ok) {
-    throw new Error(`Drive ${operation} failed: ${response.status} ${response.statusText}`);
+  const failure = `Google Drive ${operation} failed`;
+  if (response.status !== 403) {
+    throw new Error(`${failure}: ${response.status} ${response.statusText}`);
+  }
+
+  const reason = await readErrorReason(response);
+  if (fileId !== null && reason !== undefined && NO_ACCESS_REASONS.has(reason)) {
+    if (operation !== "upload") throw new DriveFileNotFoundError(fileId);
+    throw new Error(`${failure}: you do not have permission to change this file.`);
+  }
+  if (reason === "storageQuotaExceeded") {
+    throw new Error(`${failure}: your Google Drive storage is full.`);
+  }
+  if (reason !== undefined && LIMIT_REASONS.has(reason)) {
+    throw new Error(`${failure}: the rate or quota limit was reached. Try again later.`);
+  }
+  throw new Error(`${failure}: 403 ${reason ?? "without a reason"}. Try again later.`);
+}
+
+/** `error.errors[0].reason` of a Drive error body, if the body has one. */
+async function readErrorReason(response: Response): Promise<string | undefined> {
+  try {
+    const body = (await response.json()) as { error?: { errors?: { reason?: unknown }[] } };
+    const reason = body.error?.errors?.[0]?.reason;
+    return typeof reason === "string" ? reason : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -46,6 +88,6 @@ export async function downloadDriveFile(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
 
-  assertOkDriveResponse(response, fileId, "download");
+  await assertOkDriveResponse(response, fileId, "download");
   return response.blob();
 }

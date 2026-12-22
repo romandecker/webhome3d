@@ -37,7 +37,10 @@ the repo root:
   `@googleworkspace/drive-picker-element` web component form or a
   hand-rolled classic-API form) with a "Recent" list (up to 10 entries,
   `localStorage`-backed) for reopening previously opened Drive files without
-  searching again. Needs a one-time manual Google Cloud Console setup before
+  searching again. A recent plan opens from its cached copy first, and the app
+  then checks Drive for a newer version
+  ([ADR-0015](./docs/adr/0015-recent-plans-open-from-the-cached-copy-first.md)).
+  Needs a one-time manual Google Cloud Console setup before
   it works — see "Setting up Google Drive integration" below for the steps,
   and [ADR-0009](./docs/adr/0009-google-drive-oauth-and-search.md) for the
   design rationale (why the Picker was dropped entirely; why tokens are kept

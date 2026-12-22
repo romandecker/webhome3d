@@ -2,13 +2,9 @@ import { assertOkDriveResponse } from "./driveDownload.ts";
 import type { DriveProvenance } from "./driveProvenance.ts";
 
 /**
- * Fetches a Drive file's id/name/modifiedTime via `files.get` — the shape
- * is exactly docs/adr/0011's DriveProvenance, so callers can pass this
- * straight through rather than re-mapping it. Called alongside
- * downloadDriveFile so both a search-result open and a Recent-list reopen
- * get a fresh `modifiedTime` — recentFiles.ts doesn't store one, and even
- * if it did it would be stale by the time this session needs it for
- * docs/adr/0012's conflict check.
+ * Fetches a Drive file's id/name/modifiedTime via `files.get`. The shape is
+ * exactly docs/adr/0011's DriveProvenance, so callers can pass it straight
+ * through.
  */
 export async function getDriveFileMetadata(
   fileId: string,
@@ -20,6 +16,6 @@ export async function getDriveFileMetadata(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
 
-  assertOkDriveResponse(response, fileId, "metadata fetch");
+  await assertOkDriveResponse(response, fileId, "metadata fetch");
   return response.json() as Promise<DriveProvenance>;
 }
