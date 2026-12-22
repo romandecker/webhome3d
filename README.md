@@ -312,7 +312,7 @@ genuine engine quirks, in the order they had to be found and fixed:
     empties the scene, so the real error never showed. This also hit models
     that have no texture image, if they have texture coordinates. Fixed with a
     global `vec2` in `src/engine/modelLoaderCompat.ts`, which
-    `vendorGlobalCompat.ts` imports. When a model shows as a red box, first log
+    `vendorGlobalCompat.ts` imports. When a `.dae` model shows as a red box, first log
     the error that `parseEntryScene` catches.
 
 ### Still to build (not part of the spike)
