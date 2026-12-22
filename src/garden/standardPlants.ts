@@ -1,0 +1,31 @@
+import type { Plant } from "./gardenData.ts";
+
+/** The plants that the app knows without garden data. Sizes in centimetres. */
+export const STANDARD_PLANTS: Readonly<Record<string, Plant>> = {
+  Lavendel: { form: "spike", height: 50, width: 50, leafColor: "#8a9a7e", flowerColor: "#7a62b8", flowerMonths: [6, 8], evergreen: true },
+  Blauraute: { form: "spike", height: 95, width: 70, leafColor: "#a3ada0", flowerColor: "#8d86cf", flowerMonths: [7, 10] },
+  Katzenminze: { form: "spike", height: 45, width: 60, leafColor: "#8fa083", flowerColor: "#8178c9", flowerMonths: [5, 9] },
+  Fetthenne: { form: "umbel", height: 50, width: 50, leafColor: "#8fae86", flowerColor: "#c0607a", flowerMonths: [8, 10] },
+  Schafgarbe: { form: "umbel", height: 65, width: 50, leafColor: "#7d9468", flowerColor: "#e6c545", flowerMonths: [6, 8] },
+  Lampenputzergras: { form: "grass", height: 85, width: 85, leafColor: "#8aa15a", flowerColor: "#c9ad8a", flowerMonths: [8, 12] },
+  Blauschwingel: { form: "grass", height: 28, width: 32, leafColor: "#8fa9a4", flowerColor: "#c8bf96", flowerMonths: [6, 7], evergreen: true },
+  Thymian: { form: "cushion", height: 10, width: 45, leafColor: "#6f8a56", flowerColor: "#c77fb4", flowerMonths: [6, 8], evergreen: true },
+  Storchschnabel: { form: "cushion", height: 35, width: 55, leafColor: "#5f8a49", flowerColor: "#8a6fc4", flowerMonths: [5, 9] },
+  Elfenblume: { form: "foliage", height: 30, width: 40, leafColor: "#6c9450", flowerColor: "#ead76a", flowerMonths: [4, 5] },
+  "Purpurglöckchen": { form: "foliage", height: 35, width: 40, leafColor: "#75364a", flowerColor: "#eadbd6", flowerMonths: [6, 8], evergreen: true },
+  Prachtspiere: { form: "spike", height: 75, width: 50, leafColor: "#4f7a43", flowerColor: "#e3a4bd", flowerMonths: [7, 8] },
+  Funkie: { form: "foliage", height: 45, width: 70, leafColor: "#6f9a7c", flowerColor: "#cdbfe0", flowerMonths: [7, 8] },
+  Farn: { form: "fern", height: 60, width: 75, leafColor: "#4f8a3e" },
+  Japansegge: { form: "grass", height: 30, width: 40, leafColor: "#7fa257", evergreen: true },
+  Salat: { form: "foliage", height: 18, width: 30, leafColor: "#9cc45a" },
+  Mangold: { form: "foliage", height: 40, width: 34, leafColor: "#4f8a3f" },
+  Schnittlauch: { form: "grass", height: 28, width: 24, leafColor: "#5f9a45" },
+  Umgebungsbaum: { form: "tree", height: 900, width: 750, leafColor: "#557f3c", autumnColor: "#b98a3a" },
+  Dirndlstrauch: { form: "shrub", height: 260, width: 220, leafColor: "#5d8a45", flowerColor: "#ecd34a", flowerMonths: [3, 3], autumnColor: "#b3502f" },
+  Flieder: { form: "shrub", height: 270, width: 200, leafColor: "#588246", flowerColor: "#a88acb", flowerMonths: [5, 5] },
+  Weigelie: { form: "shrub", height: 190, width: 170, leafColor: "#6b8f4d", flowerColor: "#d8688f", flowerMonths: [5, 6] },
+  Deutzie: { form: "shrub", height: 160, width: 150, leafColor: "#77994f", flowerColor: "#faf7ef", flowerMonths: [5, 6] },
+  Marille: { form: "tree", height: 420, width: 430, leafColor: "#6d9a48", flowerColor: "#fbe6ea", flowerMonths: [4, 4], autumnColor: "#d9a13a", fruitColor: "#f0952f", fruitMonths: [7, 7] },
+  "Fächerahorn": { form: "tree", height: 300, width: 320, leafColor: "#a8402f", autumnColor: "#d5301c", springColor: "#c65a3e" },
+  Felsenbirne: { form: "tree", height: 380, width: 300, leafColor: "#6a9350", flowerColor: "#ffffff", flowerMonths: [4, 4], autumnColor: "#d4682a" },
+};
