@@ -132,22 +132,29 @@ test("scratch edits made in 2D show in Garden view", async ({ loadedPage }) => {
   expect((await gardenStats(loadedPage)).triangles).toBeLessThan(before);
 });
 
-test("Garden view frees its WebGL context and opens ten times in a row", async ({ loadedPage }) => {
-  test.setTimeout(300_000);
-  let firstTriangles = 0;
-  for (let visit = 1; visit <= 10; visit++) {
-    await loadedPage.click(GARDEN_BUTTON);
-    const { triangles } = await gardenStats(loadedPage);
-    firstTriangles ||= triangles;
-    expect(triangles).toBe(firstTriangles);
+// The ten visits prove that the contexts and the memory go. The picture does
+// not matter, so it is small and it stands still. In software WebGL this takes
+// a fraction of the time of a phone picture with three pixels per point.
+test.describe("many visits", () => {
+  test.use({ viewport: { width: 360, height: 640 }, deviceScaleFactor: 1, contextOptions: { reducedMotion: "reduce" } });
 
-    const canvas = await loadedPage.locator(GARDEN_CANVAS).elementHandle();
-    await loadedPage.click("plan-viewer-screen .viewer__toggle");
-    await expect(loadedPage.locator(GARDEN_CANVAS)).toHaveCount(0);
-    expect(
-      await canvas!.evaluate((el) => (el as HTMLCanvasElement).getContext("webgl2")!.isContextLost()),
-    ).toBe(true);
-  }
+  test("Garden view frees its WebGL context and opens ten times in a row", async ({ loadedPage }) => {
+    test.setTimeout(300_000);
+    let firstTriangles = 0;
+    for (let visit = 1; visit <= 10; visit++) {
+      await loadedPage.click(GARDEN_BUTTON);
+      const { triangles } = await gardenStats(loadedPage);
+      firstTriangles ||= triangles;
+      expect(triangles).toBe(firstTriangles);
+
+      const canvas = await loadedPage.locator(GARDEN_CANVAS).elementHandle();
+      await loadedPage.click("plan-viewer-screen .viewer__toggle");
+      await expect(loadedPage.locator(GARDEN_CANVAS)).toHaveCount(0);
+      expect(
+        await canvas!.evaluate((el) => (el as HTMLCanvasElement).getContext("webgl2")!.isContextLost()),
+      ).toBe(true);
+    }
+  });
 });
 
 test("leaving while Garden view still loads leaves nothing behind", async ({ loadedPage }) => {
