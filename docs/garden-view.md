@@ -5,7 +5,8 @@
 >
 > Built: the walls, rooms and furniture of the plan, a simple light, a flat
 > ground and a walking camera. The camera uses fixed eye height. On a computer,
-> drag to look around. Not built: everything that needs garden data. Also not
+> drag to look around. The app can read, check and write garden data, but the
+> scene does not use it. Not built: everything that needs garden data. Also not
 > built: the flat roof, plants, terrain, sky, sun, seasons, movement, map,
 > viewpoints, names, info cards, eye height choice, jump, collision, automatic
 > quality, tap to walk and mouse capture.
@@ -138,10 +139,10 @@ All fields except `version` are optional.
 | `defaultStage` | ID of the stage to show first. |
 | `site` | `boundary` (plot outline), `streetEdge` (index of the boundary side at the street), `surroundings` (`true` adds invented neighbour houses, a street and trees). |
 | `terrain` | `zeroAltitude` (floor level), `houseAltitude` (ground at the house), `edgeAltitudes` (list of `[x, y, altitude]` at the boundary), `hollows` (list of `{ line, width, depth }`). |
-| `house` | `roofs`, `canopies`, `solarPanels`, `facades`, `chimneys`. |
+| `house` | `roofs`, `canopies`, `solarPanels`, `facades`, `chimneys`. See [House](#house). |
 | `plants` | Plants that change or extend the standard plants. |
 | `objects` | Details for plan objects. The key is the plan object ID. |
-| `fences` | List of `{ type, height, lines, gates }`. |
+| `fences` | List of `{ type, height, lines, gates }`. Types: `chainLink`. `lines` is a list of point lists. `gates` is a list of `{ from, to }`. |
 | `lights` | List of `{ type, x, y }`. Types: `spot`, `wall`, `bollard`, `uplight`. |
 | `viewpoints` | List of `{ name, x, y, lookAt }`. Add `height` for a bird's-eye view. |
 
@@ -167,10 +168,39 @@ Types for rooms: `bed`, `surface`. Types for furniture: `plant`, `shed`,
 `raisedBed`, `sandbox`, `trampoline`, `clothesDryer`, `mowerStation`,
 `heatPump`, `cover`, `diningTable`, `lounge`, `car`.
 
+`width` and `depth` are also possible. Use them only if one plan object stands
+for two things, for example a sandbox that later becomes a larger trampoline.
+In a stage without a value, the size of the plan object is correct.
+
+### Points
+
+A point is `[x, y]`. An outline and a line are lists of points.
+
+### House
+
+The plan holds the walls. So roofs and facades name walls by their IDs and do
+not repeat the outline. The plan has no canopies, panels or chimneys, so these
+have their own positions.
+
+| Field | Content |
+| --- | --- |
+| `roofs` | List of `{ walls, height }`. `walls` are the wall IDs of one building part. `height` is the top of its flat roof. |
+| `facades` | List of `{ walls, color }`. A wall is in one facade only. |
+| `canopies` | List of `{ outline, bottom, top }`. |
+| `solarPanels` | List of `{ outline, moduleCount }`. They lie on the roof below them. |
+| `chimneys` | List of `{ x, y }`. |
+
+### Hollows
+
+`terrain.hollows` is a list of `{ line, width, depth }`, all in centimetres.
+If the plan also has a room for a hollow, its entry in `objects` holds only
+`stages`.
+
 ### Values that differ by stage
 
 Use `byStage` in place of a value. It works for `type`, `surface`, `scale`,
-`info`, `planting` and `underplanting`.
+`info`, `planting`, `underplanting`, `width` and `depth`. A stage that is not
+in `byStage` has no value.
 
 ```json
 { "surface": { "byStage": { "moveIn": "concrete", "target": "terraceTiles" } } }
@@ -182,6 +212,10 @@ Each plant has a `form`: `cushion`, `grass`, `spike`, `umbel`, `foliage`,
 `fern`, `shrub` or `tree`. Other fields: `height`, `width`, `leafColor`,
 `flowerColor`, `flowerMonths` (`[from, to]`), `evergreen`, `autumnColor`,
 `springColor`, `fruitColor`, `fruitMonths`.
+
+The app has standard plants, listed in
+[`standardPlants.ts`](../src/garden/standardPlants.ts). A new plant needs
+`form`, `height`, `width` and `leafColor`.
 
 ### Example
 
@@ -232,8 +266,13 @@ The app rejects a file with invalid JSON, an unknown `version` or a wrong value
 type. It reports these problems, but still accepts the file:
 
 - an object ID that is not in the plan
-- an unknown stage, plant, type or surface
+- an unknown stage, plant, type or surface (also a plant form, a light type or
+  a fence type)
+- a wall ID in `roofs` or `facades` that is not a wall of the plan
 - a type that does not fit the plan object, for example `bed` on furniture
+- a new plant without `form`, `height`, `width` or `leafColor`
+
+The app ignores fields that it does not know.
 
 If the stored garden data is not readable, Garden view shows a message and opens
 as for a plan without garden data. It does not change the stored data.
@@ -244,19 +283,34 @@ A one-time script converts the old file. It is not part of the app.
 
 | `garten.json` | New place |
 | --- | --- |
-| `norden`, `breite`, `laenge` | Compass in the plan |
-| `grundstueck` | `site.boundary` |
+| `norden`, `breite`, `laenge` | Compass in the plan. The north direction of the plan stays. |
+| `grundstueck` | `site.boundary`, `site.streetEdge`, `site.surroundings` |
 | `gelaende` | `terrain` |
 | `haus.baukoerper` | Outline: from the walls in the plan. Height and colour: `house.roofs`, `house.facades` |
 | `haus.oeffnungen`, `haus.innenwaende` | Dropped. The plan has them. |
 | `haus.vordaecher` | `house.canopies` |
 | `haus.photovoltaik`, `haus.kamin` | `house.solarPanels`, `house.chimneys` |
 | `pflanzen` | Standard plants in the app |
-| `flaechen` | Rooms in the plan, plus `objects`. Type `mulde` becomes `terrain.hollows`. |
+| `flaechen` | Rooms in the plan, plus `objects` with type `surface`. Type `mulde` becomes `terrain.hollows`. |
 | `beete` | Rooms in the plan, plus `objects` |
 | `objekte` | Furniture in the plan, plus `objects` |
 | `zaeune`, `leuchten`, `blickpunkte` | `fences`, `lights`, `viewpoints` |
 | `stufen` with `einzug`, `ziel` | `stages` with `moveIn`, `target` |
+| `titel`, `stand`, `_hinweis` | Dropped. They describe the old file. |
 
 The script adds plan objects that are missing: dining table, lounge, car, shaft
-cover, forecourt, entrance path and gravel strips.
+cover, forecourt, entrance path and gravel strips. The new furniture has simple
+models. The new rooms come directly after the lawn room in the room list.
+SweetHome3D shows a later floor and cuts the earlier floor, so floors do not
+overlap. A stage that hides a room must also let the floor below show again.
+
+Run it with Node 23.6 or newer:
+
+```sh
+node scripts/convertGarden.ts plan.sh3d garten.json new-plan.sh3d report.txt
+```
+
+The script does not overwrite files. It stops if the plan already has garden
+data. The report lists each old entry as linked, added, moved to garden data or
+dropped. The new plan has only the `Home.xml` entry. Open it in a SweetHome3D
+version that reads this entry, for example 7.5.

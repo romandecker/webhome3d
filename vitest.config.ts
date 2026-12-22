@@ -15,7 +15,7 @@ export default mergeConfig(
       // pulls in the vendor SweetHome3D engine, which depends on globals
       // (a `java.*` shim, WebGL canvas) that don't work under jsdom.
       environmentMatchGlobs: [["src/app/pickerScreen.test.ts", "jsdom"]],
-      include: ["src/**/*.test.ts"],
+      include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
     },
   }),
 );
