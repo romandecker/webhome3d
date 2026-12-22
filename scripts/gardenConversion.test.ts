@@ -177,6 +177,28 @@ describe("the report", () => {
     expect(conversion.entries).toHaveLength(Object.keys(expected).length);
   });
 
+  it("reports comments and fields that it does not use, at every level", async () => {
+    const [vorplatz] = GARDEN.flaechen!;
+    const garden = { ...GARDEN, flaechen: [{ ...vorplatz!, breite: 5, _hinweis: "x" }] };
+    const result = await convertPlan(planZip(), JSON.stringify(garden));
+    expect(result.report).toContain("flaechen/vorplatz._hinweis: comment");
+    expect(result.report).toContain("flaechen/vorplatz.breite: only a hollow");
+  });
+
+  it.each([
+    ["a hollow without a line", { flaechen: [{ id: "m", art: "mulde", breite: 1, tiefe: 1 }] }, "flaechen/m"],
+    ["a bed without an outline", { beete: [{ id: "b" }] }, "beete/b"],
+  ])("stops at %s", async (_name, part, source) => {
+    const garden = JSON.stringify({ ...GARDEN, ...part });
+    await expect(convertPlan(planZip(), garden)).rejects.toThrow(source);
+  });
+
+  it("warns when the plan has no lawn room", async () => {
+    const plan = planZip(HOME_XML.replace("name='Rasen'", "name='Wiese'"));
+    const result = await convertPlan(plan, JSON.stringify(GARDEN));
+    expect(result.notes).toContainEqual(expect.stringContaining("no lawn room"));
+  });
+
   it("lists plan objects without an entry", () => {
     expect(conversion.untouched).toEqual([
       expect.stringContaining("(no name)"),

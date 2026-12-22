@@ -169,18 +169,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 type Check = (value: unknown, path: string, errors: string[]) => void;
 
-function expect(what: string, test: (value: unknown) => boolean): Check {
+function valueType(what: string, test: (value: unknown) => boolean): Check {
   return (value, path, errors) => {
     if (!test(value)) errors.push(`${path}: expected ${what}`);
   };
 }
 
-const text = expect("text", (value) => typeof value === "string");
-const number = expect("a number", (value) => typeof value === "number" && Number.isFinite(value));
-const index = expect("a whole number from 0", (value) => Number.isInteger(value) && (value as number) >= 0);
-const flag = expect("true or false", (value) => typeof value === "boolean");
-const color = expect("a colour #rrggbb", (value) => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value));
-const month = expect("a month from 1 to 12", (value) => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 12);
+const text = valueType("text", (value) => typeof value === "string");
+const number = valueType("a number", (value) => typeof value === "number" && Number.isFinite(value));
+const index = valueType("a whole number from 0", (value) => Number.isInteger(value) && (value as number) >= 0);
+const flag = valueType("true or false", (value) => typeof value === "boolean");
+const color = valueType("a colour #rrggbb", (value) => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value));
+const month = valueType("a month from 1 to 12", (value) => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 12);
 
 function list(item: Check): Check {
   return (value, path, errors) => {
@@ -317,8 +317,8 @@ function warningsFor(data: GardenData, plan: PlanIndex): string[] {
   const stagesOf = (path: string, element: StagedElement): void => {
     for (const id of element.stages ?? []) stage(`${path}.stages`, id);
   };
-  /** All values of a field, and a check of the stage IDs. */
-  const values = <T>(path: string, value: ByStage<T> | undefined): T[] => {
+  /** All values of a field. It also checks their stage IDs. */
+  const stageValues = <T>(path: string, value: ByStage<T> | undefined): T[] => {
     if (value === undefined) return [];
     if (!isByStage<T>(value)) return [value];
     Object.keys(value.byStage).forEach((id) => stage(path, id));
@@ -340,7 +340,7 @@ function warningsFor(data: GardenData, plan: PlanIndex): string[] {
     const kind = plan.get(id);
     if (kind === undefined) warnings.push(`${path}: the object is not in the plan`);
     stagesOf(path, entry);
-    for (const type of values(`${path}.type`, entry.type)) {
+    for (const type of stageValues(`${path}.type`, entry.type)) {
       const isRoomType = (ROOM_TYPES as readonly string[]).includes(type);
       const isFurnitureType = (FURNITURE_TYPES as readonly string[]).includes(type);
       if (!isRoomType && !isFurnitureType) {
@@ -349,19 +349,19 @@ function warningsFor(data: GardenData, plan: PlanIndex): string[] {
         warnings.push(`${path}.type: "${type}" does not fit a ${kind}`);
       }
     }
-    for (const surface of values(`${path}.surface`, entry.surface)) {
+    for (const surface of stageValues(`${path}.surface`, entry.surface)) {
       known(`${path}.surface`, "surface", surface, SURFACES);
     }
     for (const field of ["planting", "underplanting"] as const) {
-      for (const mix of values<Record<string, number>>(`${path}.${field}`, entry[field])) {
+      for (const mix of stageValues<Record<string, number>>(`${path}.${field}`, entry[field])) {
         for (const name of Object.keys(mix)) known(`${path}.${field}`, "plant", name, [...plants]);
       }
     }
     if (entry.species !== undefined) known(`${path}.species`, "plant", entry.species, [...plants]);
-    values(`${path}.info`, entry.info);
-    values(`${path}.scale`, entry.scale);
-    values(`${path}.width`, entry.width);
-    values(`${path}.depth`, entry.depth);
+    stageValues(`${path}.info`, entry.info);
+    stageValues(`${path}.scale`, entry.scale);
+    stageValues(`${path}.width`, entry.width);
+    stageValues(`${path}.depth`, entry.depth);
   }
 
   for (const field of ["roofs", "facades"] as const) {

@@ -169,7 +169,7 @@ Types for rooms: `bed`, `surface`. Types for furniture: `plant`, `shed`,
 `heatPump`, `cover`, `diningTable`, `lounge`, `car`.
 
 `width` and `depth` are also possible. Use them only if one plan object stands
-for two things, for example a sandbox that later becomes a larger trampoline.
+for two things. An example is a sandbox that later becomes a larger trampoline.
 In a stage without a value, the size of the plan object is correct.
 
 ### Points
@@ -301,8 +301,8 @@ A one-time script converts the old file. It is not part of the app.
 The script adds plan objects that are missing: dining table, lounge, car, shaft
 cover, forecourt, entrance path and gravel strips. The new furniture has simple
 models. The new rooms come directly after the lawn room in the room list.
-SweetHome3D shows a later floor and cuts the earlier floor, so floors do not
-overlap. A stage that hides a room must also let the floor below show again.
+SweetHome3D shows the later room and cuts the earlier room, so they do not
+overlap. A stage that hides a room must show the room below it again.
 
 Run it with Node 23.6 or newer:
 

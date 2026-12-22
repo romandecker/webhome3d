@@ -14,6 +14,8 @@ export interface Model {
   color: string;
   /** Moves the centre of the piece from the old position, before rotation. */
   offsetY: number;
+  /** A plain box, because there is no model for the type. */
+  placeholder: boolean;
 }
 
 type Box = [x: number, z: number, width: number, depth: number, bottom: number, top: number];
@@ -49,6 +51,7 @@ function model(color: string, boxes: Box[]): Model {
     height,
     color,
     offsetY: Math.round((max[2]! + min[2]!) / 2),
+    placeholder: false,
   };
 }
 
@@ -105,7 +108,7 @@ export function modelFor(type: string, width = 50, depth = 50, height = 100): Mo
     case "cover":
       return cover();
     default:
-      return model("FFC9B9A2", [[0, 0, width, depth, 0, height]]);
+      return { ...model("FFC9B9A2", [[0, 0, width, depth, 0, height]]), placeholder: true };
   }
 }
 

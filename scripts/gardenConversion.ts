@@ -86,7 +86,7 @@ const OBJECT_TYPES: Record<string, string> = {
   lounge: "lounge",
   auto: "car",
 };
-const PLANT_FORMS: Record<string, string> = {
+const OLD_PLANT_FORMS: Record<string, string> = {
   polster: "cushion",
   gras: "grass",
   aehre: "spike",
@@ -96,8 +96,8 @@ const PLANT_FORMS: Record<string, string> = {
   strauch: "shrub",
   baum: "tree",
 };
-const LIGHT_TYPES: Record<string, string> = { spot: "spot", wand: "wall", poller: "bollard", strahler: "uplight" };
-const FENCE_TYPES: Record<string, string> = { maschendraht: "chainLink" };
+const OLD_LIGHT_TYPES: Record<string, string> = { spot: "spot", wand: "wall", poller: "bollard", strahler: "uplight" };
+const OLD_FENCE_TYPES: Record<string, string> = { maschendraht: "chainLink" };
 
 /** Names of plan objects for old IDs. Without a rule, the old name must be equal. */
 const ROOM_NAMES: Record<string, RegExp> = {
@@ -180,7 +180,7 @@ export async function convertPlan(
   if (rooms.length > 0) {
     // Later rooms cover earlier rooms. So the new floors go directly after the
     // ground, and the beds and paths of the plan stay on top.
-    const lawn = plan.rooms.find((room) => LAWN_NAME.test(room.name)) ?? plan.rooms.at(-1);
+    const lawn = groundRoom(plan);
     xml = lawn ? insertAfterRoom(xml, lawn.id, rooms) : insertBefore(xml, ["polyline", "dimensionLine", "label"], rooms);
   }
   xml = insertBefore(
@@ -214,6 +214,11 @@ export async function convertPlan(
     untouched,
     report: formatReport(entries, notes, untouched),
   };
+}
+
+/** The new floors go after this room, and new objects use its level. */
+function groundRoom(plan: Plan): PlanRoom | undefined {
+  return plan.rooms.find((room) => LAWN_NAME.test(room.name)) ?? plan.rooms.at(-1);
 }
 
 /** Each element of the old plan must still be there, unchanged. */
@@ -287,8 +292,13 @@ class Converter {
     this.fencesLightsViewpoints();
     if (this.newRooms.length > 0) {
       this.notes.push(
-        "New floors lie over older ground rooms. SweetHome3D shows the later floor and cuts the earlier one, so the floors do not overlap. The old rooms are not changed.",
+        "New rooms lie over older ground rooms. SweetHome3D shows the later room and cuts the earlier one, so they do not overlap. The old rooms are not changed.",
       );
+      if (!this.plan.rooms.some((room) => LAWN_NAME.test(room.name))) {
+        this.notes.push(
+          "The plan has no lawn room. The new rooms are last, so they can cover beds and paths. Check this.",
+        );
+      }
     }
   }
 
@@ -299,7 +309,9 @@ class Converter {
   /** Reports each field that the conversion does not know. */
   private checkFields(source: string, entry: object, fields: string): void {
     for (const key of Object.keys(entry)) {
-      if (key !== "_hinweis" && !fields.split(" ").includes(key)) {
+      if (key === "_hinweis") {
+        this.report(`${source}._hinweis`, "dropped", "comment about the old file");
+      } else if (!fields.split(" ").includes(key)) {
         this.report(`${source}.${key}`, "dropped", "unknown field, the conversion has no place for it");
         this.notes.push(`${source}.${key} is an unknown field. It is not in the new plan.`);
       }
@@ -312,7 +324,6 @@ class Converter {
       this.old,
       "titel stand norden breite laenge grundstueck gelaende haus pflanzen flaechen beete objekte zaeune leuchten blickpunkte",
     );
-    if ("_hinweis" in this.old) this.report("_hinweis", "dropped", "comment about the old file format");
     if (this.old.titel !== undefined) this.report("titel", "dropped", `"${this.old.titel}": the plan has its own name`);
     if (this.old.stand !== undefined) this.report("stand", "dropped", `"${this.old.stand}": date of the old file`);
 
@@ -321,7 +332,7 @@ class Converter {
     if (norden !== undefined) {
       this.report("norden", "dropped", "the compass of the plan has the north direction");
       const planNorth = ((compass?.northDirection ?? 0) * 180) / Math.PI;
-      if (!compass || Math.abs(planNorth - norden) > 0.5) {
+      if (!compass || angleBetween(planNorth, norden) > 0.5) {
         this.notes.push(`North differs: compass ${planNorth.toFixed(1)}, garten.json ${norden}. The compass stays.`);
       }
     }
@@ -347,7 +358,6 @@ class Converter {
       if (gelaende.amHaus !== undefined) terrain.houseAltitude = gelaende.amHaus;
       if (gelaende.rand) terrain.edgeAltitudes = gelaende.rand;
       this.report("gelaende", "moved", "terrain.zeroAltitude, houseAltitude and edgeAltitudes");
-      if ("_hinweis" in gelaende) this.report("gelaende._hinweis", "dropped", "comment about the source of the heights");
     }
   }
 
@@ -356,7 +366,6 @@ class Converter {
     if (!house) return;
     this.checkFields("haus", house, "baukoerper vordaecher oeffnungen innenwaende photovoltaik kamin");
     const result = (this.data.house = {} as NonNullable<GardenData["house"]>);
-    if ("_hinweis" in house) this.report("haus._hinweis", "dropped", "comment about the source of the house");
     const withFacade = new Set<string>();
     for (const body of house.baukoerper ?? []) {
       this.checkFields(`haus.baukoerper/${body.id}`, body, "id form oben farbe");
@@ -385,6 +394,7 @@ class Converter {
       this.report(`haus.vordaecher/${canopy.id}`, "moved", "house.canopies (the ID is dropped)");
     }
     if (house.photovoltaik) {
+      this.checkFields("haus.photovoltaik", house.photovoltaik, "form module");
       result.solarPanels = [{ outline: house.photovoltaik.form, moduleCount: house.photovoltaik.module }];
       this.report("haus.photovoltaik", "moved", "house.solarPanels");
     }
@@ -428,19 +438,30 @@ class Converter {
     }
   }
 
+  private dropFields(source: string, entry: object, fields: string[], reason: string): void {
+    for (const field of fields) {
+      if (field in entry) this.report(`${source}.${field}`, "dropped", reason);
+    }
+  }
+
   private hollow(source: string, area: OldArea): void {
+    const { linie, breite, tiefe } = area;
+    if (!linie || breite === undefined || tiefe === undefined) {
+      throw new Error(`${source}: a hollow needs linie, breite and tiefe`);
+    }
+    this.dropFields(source, area, ["form"], "a hollow is a line with a width and a depth");
     const terrain = (this.data.terrain ??= {});
     const stages = toStages(area.stufen);
     const info = area.info === undefined ? {} : { info: plain(area.info, `${source}.info`) };
     (terrain.hollows ??= []).push({
-      line: area.linie ?? [],
-      width: area.breite ?? 0,
-      depth: centimetres(area.tiefe ?? 0),
+      line: linie,
+      width: breite,
+      depth: centimetres(tiefe),
       ...(area.name === undefined ? {} : { name: area.name }),
       ...info,
       ...stages,
     });
-    const room = this.findRoom(area.id, area.name, area.linie ?? []);
+    const room = this.findRoom(area.id, area.name, linie);
     if (room) {
       (this.data.objects ??= {})[room.id] = stages;
       this.linked.add(room.id);
@@ -458,6 +479,7 @@ class Converter {
       this.notes.push(`${source} has no surface or no outline.`);
       return;
     }
+    this.dropFields(source, area, ["linie", "breite", "tiefe"], "only a hollow uses this field");
     const surface = toStaged(area.art, (value) => {
       const name = SURFACE_NAMES[value];
       if (!name) throw new Error(`${source}: unknown surface "${value}"`);
@@ -476,6 +498,7 @@ class Converter {
     for (const bed of this.old.beete ?? []) {
       const source = `beete/${bed.id}`;
       this.checkFields(source, bed, "id name stufen form dichte pflanzen unterpflanzung info");
+      if (!bed.form?.length) throw new Error(`${source}: a bed needs an outline`);
       const entry: ObjectEntry = {
         type: "bed",
         ...toStages(bed.stufen),
@@ -540,8 +563,7 @@ class Converter {
   }
 
   private newLevel(): string | null {
-    const lawn = this.plan.rooms.find((room) => LAWN_NAME.test(room.name));
-    return lawn?.level ?? this.plan.levels[0] ?? null;
+    return groundRoom(this.plan)?.level ?? this.plan.levels[0] ?? null;
   }
 
   private objects(): void {
@@ -593,12 +615,12 @@ class Converter {
     const entry = found.length === 1 ? found[0]!.entry : mergeByStage(found.map((item) => item.entry));
     for (const { object, entry: own } of found) {
       const source = `objekte/${object.id}`;
-      const differences = this.compare(object, piece);
-      const keepSize = found.length > 1 && differences.size !== null;
+      const comparison = this.compare(object, piece);
+      const keepSize = found.length > 1 && comparison.size !== null;
       // The plan has one size. Keep the size of an entry that shares the object.
       if (keepSize) {
         for (const stage of own.stages ?? []) {
-          for (const [field, value] of Object.entries(differences.size!) as ["width" | "depth", number][]) {
+          for (const [field, value] of Object.entries(comparison.size!) as ["width" | "depth", number][]) {
             const sizes = (entry[field] ??= { byStage: {} }) as { byStage: Record<string, number> };
             sizes.byStage[stage] = value;
           }
@@ -611,7 +633,7 @@ class Converter {
           (object.name && object.name !== piece.name ? `. The old name "${object.name}" is dropped` : "") +
           (keepSize ? ". The old size is kept as width and depth for its stage" : ""),
       );
-      const lost = differences.text.filter((text) => !(keepSize && text.startsWith("size ")));
+      const lost = comparison.differences.filter((item) => !(keepSize && item.startsWith("size ")));
       if (lost.length > 0) this.notes.push(`${source}: the plan differs (${lost.join(", ")}). The plan wins.`);
     }
     (this.data.objects ??= {})[piece.id] = entry;
@@ -620,25 +642,25 @@ class Converter {
   private compare(
     object: OldObject,
     piece: PlanPiece,
-  ): { text: string[]; size: { width: number; depth: number } | null } {
-    const text: string[] = [];
+  ): { differences: string[]; size: { width: number; depth: number } | null } {
+    const differences: string[] = [];
     const moved = distance([object.x, object.y], [piece.x, piece.y]);
-    if (moved > MOVED) text.push(`moved ${(moved / 100).toFixed(2)} m`);
+    if (moved > MOVED) differences.push(`moved ${(moved / 100).toFixed(2)} m`);
     if (object.winkel !== undefined) {
-      const turn = Math.abs(((((piece.angle * 180) / Math.PI - object.winkel) % 360) + 540) % 360 - 180);
-      if (turn > 2) text.push(`turned ${Math.round(turn)} degrees`);
+      const turn = angleBetween((piece.angle * 180) / Math.PI, object.winkel);
+      if (turn > 2) differences.push(`turned ${Math.round(turn)} degrees`);
     }
     const width = object.breite ?? object.durchmesser;
     const depth = object.tiefe ?? object.durchmesser;
     let size = null;
     if (width !== undefined && depth !== undefined && (Math.abs(width - piece.width) > 5 || Math.abs(depth - piece.depth) > 5)) {
-      text.push(`size ${piece.width} x ${piece.depth}, garten.json ${width} x ${depth}`);
+      differences.push(`size ${piece.width} x ${piece.depth}, garten.json ${width} x ${depth}`);
       size = { width, depth };
     }
     if (object.hoehe !== undefined && Math.abs(centimetres(object.hoehe) - piece.height) > 5) {
-      text.push(`height ${piece.height}, garten.json ${centimetres(object.hoehe)}`);
+      differences.push(`height ${piece.height}, garten.json ${centimetres(object.hoehe)}`);
     }
-    return { text, size };
+    return { differences, size };
   }
 
   private addPiece(object: OldObject): void {
@@ -665,8 +687,10 @@ class Converter {
     (this.data.objects ??= {})[id] = entry;
     this.linked.add(id);
     this.report(source, "added", `new object "${object.name ?? object.id}" (${id}) with a simple model`);
-    if (!["diningTable", "lounge", "car", "cover"].includes(entry.type as string)) {
+    if (model.placeholder) {
       this.notes.push(`${source} was not in the plan. It is a plain box now.`);
+    } else {
+      this.dropFields(source, object, ["breite", "tiefe", "durchmesser", "hoehe"], "the new model has its own size");
     }
   }
 
@@ -674,7 +698,7 @@ class Converter {
     this.old.zaeune?.forEach((fence, i) => {
       const source = `zaeune/${fence.id ?? i}`;
       this.checkFields(source, fence, "id name art hoehe stufen linien tore info");
-      const type = FENCE_TYPES[fence.art];
+      const type = OLD_FENCE_TYPES[fence.art];
       if (!type) throw new Error(`${source}: unknown fence "${fence.art}"`);
       (this.data.fences ??= []).push({
         type,
@@ -685,12 +709,13 @@ class Converter {
         ...(fence.info === undefined ? {} : { info: fence.info }),
         ...toStages(fence.stufen),
       });
+      fence.tore?.forEach((gate, at) => this.checkFields(`${source}.tore/${at}`, gate, "von bis"));
       this.report(source, "moved", "fences");
     });
     this.old.leuchten?.forEach((light, i) => {
       const source = `leuchten/${i}`;
       this.checkFields(source, light, "typ x y stufen");
-      const type = LIGHT_TYPES[light.typ];
+      const type = OLD_LIGHT_TYPES[light.typ];
       if (!type) throw new Error(`${source}: unknown light "${light.typ}"`);
       (this.data.lights ??= []).push({ type, x: light.x, y: light.y, ...toStages(light.stufen) });
       this.report(source, "moved", `lights (${type})`);
@@ -791,6 +816,12 @@ function mergeByStage(entries: ObjectEntry[]): ObjectEntry {
   const fields = new Set(entries.flatMap((entry) => Object.keys(entry)));
   fields.delete("stages");
   for (const field of fields as Set<keyof ObjectEntry>) {
+    if (field === "species" || field === "density") {
+      const own = new Set(entries.map((entry) => entry[field]).filter((value) => value !== undefined));
+      if (own.size > 1) throw new Error(`A shared object cannot have two values of ${field}`);
+      merged[field] = [...own][0];
+      continue;
+    }
     const byStage: Record<string, unknown> = {};
     for (const entry of entries) {
       const value = entry[field];
@@ -808,7 +839,7 @@ function mergeByStage(entries: ObjectEntry[]): ObjectEntry {
 }
 
 function toPlant(old: OldPlant): Plant {
-  const form = PLANT_FORMS[old.form];
+  const form = OLD_PLANT_FORMS[old.form];
   if (!form) throw new Error(`Unknown plant form "${old.form}"`);
   const plant: Plant = { form, height: old.hoehe, width: old.breite, leafColor: old.laub };
   if (old.bluete !== undefined) plant.flowerColor = old.bluete;
@@ -819,6 +850,11 @@ function toPlant(old: OldPlant): Plant {
   if (old.frucht !== undefined) plant.fruitColor = old.frucht;
   if (old.fruchtmonate !== undefined) plant.fruitMonths = old.fruchtmonate;
   return plant;
+}
+
+/** The smaller angle between two directions, in degrees. */
+function angleBetween(a: number, b: number): number {
+  return Math.abs((((a - b) % 360) + 540) % 360 - 180);
 }
 
 function centimetres(metres: number): number {
