@@ -18,6 +18,8 @@ export const BUILDING_WALL_HEIGHT = 150;
 const PLOT_MARGIN = 500;
 /** Furniture below this height above the floor stands on the ground. */
 const ON_GROUND = 5;
+/** A piece that reaches this close to the top of the walls can be a roof. In cm. */
+const ROOF_REACH = 50;
 /** Levels up to this elevation are the ground floor. */
 export const GROUND_FLOOR = 10;
 
@@ -74,7 +76,10 @@ function boundaryOf(plan: PlanModel, data: GardenData | null): Point[] {
   return [[left, top], [right, top], [right, bottom], [left, bottom]];
 }
 
-/** The roofs of the garden data. Without any, a flat roof on each building. */
+/**
+ * The roofs of the garden data. Without any, a flat roof on each building that
+ * has no roof in the plan.
+ */
 function roofsOf(plan: PlanModel, data: GardenData | null): Roof[] {
   const colorOf = (walls: string[]): string | null =>
     data?.house?.facades?.find((facade) => facade.walls.some((id) => walls.includes(id)))?.color ?? null;
@@ -97,16 +102,38 @@ function roofsOf(plan: PlanModel, data: GardenData | null): Roof[] {
   const tall = plan.walls.filter((wall) => wall.height >= BUILDING_WALL_HEIGHT);
   const levels = [...new Set(tall.map((wall) => wall.elevation))].sort((a, b) => b - a);
   const roofs: Roof[] = [];
+  const covered: Point[][] = [];
   for (const level of levels) {
     const onLevel = tall.filter((wall) => wall.elevation === level);
     for (const outline of buildingOutlines(onLevel)) {
       const [x, y] = centreOf(outline);
-      if (roofs.some((above) => isInside(above.outline, x, y))) continue;
+      if (covered.some((above) => isInside(above, x, y))) continue;
       const walls = onLevel.filter((wall) => distanceToOutline(outline, ...wall.start) <= wall.thickness);
-      if (walls.length > 0) roofs.push(roofOf(walls, outline, null));
+      if (walls.length === 0) continue;
+      covered.push(outline);
+      const roof = roofOf(walls, outline, null);
+      if (!hasOwnRoof(plan, outline, level, roof.wallTop)) roofs.push(roof);
     }
   }
   return roofs;
+}
+
+/** True if furniture above the walls covers most of the building, for example a pitched roof. */
+function hasOwnRoof(plan: PlanModel, outline: Point[], floor: number, wallTop: number): boolean {
+  const above = plan.pieces.filter((piece) => {
+    const bottom = piece.levelElevation + piece.elevation;
+    return bottom >= floor && bottom + piece.height >= wallTop - ROOF_REACH;
+  });
+  const footprints = above.map((piece): Point[] => {
+    const cos = Math.cos(piece.angle);
+    const sin = Math.sin(piece.angle);
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([across, along]) => {
+      const dx = (across! * piece.width) / 2;
+      const dy = (along! * piece.depth) / 2;
+      return [piece.x + dx * cos - dy * sin, piece.y + dx * sin + dy * cos];
+    });
+  });
+  return shareInside(outline, footprints) > 0.5;
 }
 
 /** The share of an outline that lies inside the buildings, from a grid of samples. */
