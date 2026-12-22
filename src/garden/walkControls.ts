@@ -1,8 +1,18 @@
-import { isEditableElementFocused } from "../engine/undoRedo.ts";
-import type { WalkInput } from "./walkCamera.ts";
+/**
+ * Input of Garden view.
+ * Touch: walk on the left half, look on the right half, at the same time. A tap
+ * walks there or explains a thing.
+ * Mouse and keyboard: a click captures the mouse, as in a game. Dragging works
+ * if the browser refuses that.
+ */
+import type { MotionInput } from "./motion.ts";
 
-/** Drag distance in pixels for full walking speed. */
-const STICK_RADIUS_PX = 60;
+/** Finger travel for full walking speed, in pixels. */
+const STICK_RADIUS_PX = 52;
+/** A touch that moves less than this is a tap. */
+const TAP_SLOP_PX = 8;
+/** A captured mouse turns slower than a drag. */
+const CAPTURED_LOOK = 0.44;
 
 const KEYS: Record<string, readonly [forward: number, strafe: number]> = {
   KeyW: [1, 0],
@@ -10,80 +20,230 @@ const KEYS: Record<string, readonly [forward: number, strafe: number]> = {
   KeyS: [-1, 0],
   ArrowDown: [-1, 0],
   KeyA: [0, -1],
-  ArrowLeft: [0, -1],
   KeyD: [0, 1],
-  ArrowRight: [0, 1],
 };
+const TURN_KEYS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, KeyQ: -1, KeyE: 1 };
+
+export interface ControlHandlers {
+  /** A change to the view direction, in pixels of a drag. */
+  look(dx: number, dy: number): void;
+  /** A tap or click at a point of the window. */
+  tap(clientX: number, clientY: number): void;
+  /** A click while the mouse is captured: explain the thing in the middle. */
+  inspect(): void;
+  viewpoint(index: number): void;
+  toggleNames(): void;
+  jump(): void;
+  /** The wheel: -1 or 1. */
+  zoom(direction: number): void;
+  /** Escape was pressed. */
+  close(): void;
+  captured(captured: boolean): void;
+  /** Where the joystick shows. Null puts it back to its place. */
+  stick(state: { x: number; y: number; dx: number; dy: number } | null): void;
+  /** Something changed that needs a new frame. */
+  changed(): void;
+  /** The visitor started to walk or look. */
+  used(): void;
+}
 
 export interface WalkControls {
-  input(): WalkInput;
+  input(): MotionInput;
   dispose(): void;
 }
 
-/**
- * Touch: drag on the left half to walk, on the right half to look around.
- * Mouse: drag to look. Keyboard: W A S D or arrow keys, Shift to run.
- */
+interface Finger {
+  x: number;
+  y: number;
+  startX: number;
+  startY: number;
+  travel: number;
+  walks: boolean;
+}
+
 export function attachWalkControls(
   element: HTMLElement,
-  onLook: (dx: number, dy: number) => void,
-  onInput: () => void,
+  /** The joystick on screen. A drag on it walks from its middle. */
+  joystick: HTMLElement,
+  handlers: ControlHandlers,
 ): WalkControls {
   const abort = new AbortController();
   const { signal } = abort;
   const pressed = new Set<string>();
+  const fingers = new Map<number, Finger>();
   let running = false;
-  let stick: { id: number; x: number; y: number; forward: number; strafe: number } | null = null;
-  const looking = new Map<number, { x: number; y: number }>();
+  let push = { forward: 0, strafe: 0 };
+  let releasedAt = -Infinity;
+  let captureRefused = false;
 
+  const captured = (): boolean => document.pointerLockElement === element;
+
+  const reset = (): void => {
+    pressed.clear();
+    fingers.clear();
+    running = false;
+    push = { forward: 0, strafe: 0 };
+    handlers.stick(null);
+  };
+
+  const steer = (finger: Finger): void => {
+    let dx = (finger.x - finger.startX) / STICK_RADIUS_PX;
+    let dy = (finger.y - finger.startY) / STICK_RADIUS_PX;
+    const length = Math.hypot(dx, dy);
+    if (length > 1) [dx, dy] = [dx / length, dy / length];
+    push = { forward: -dy, strafe: dx };
+    handlers.stick({ x: finger.startX, y: finger.startY, dx, dy });
+    handlers.changed();
+  };
+
+  const capture = async (finger: Finger): Promise<void> => {
+    try {
+      await element.requestPointerLock();
+    } catch {
+      // Browsers refuse a new capture right after Escape. That is no reason to
+      // give up.
+      if (performance.now() - releasedAt > 2000) {
+        captureRefused = true;
+        if (!signal.aborted) handlers.tap(finger.x, finger.y);
+      }
+    }
+    if (signal.aborted && captured()) document.exitPointerLock();
+  };
+
+  const down = (event: PointerEvent, onStick: boolean): void => {
+    event.preventDefault();
+    // Keys go to the picture again, after a slider or a stage switch had them.
+    element.focus({ preventScroll: true });
+    if (captured()) {
+      if (event.button === 0) handlers.inspect();
+      return;
+    }
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const target = event.currentTarget as HTMLElement;
+    try {
+      target.setPointerCapture(event.pointerId);
+    } catch {
+      // A synthetic pointer of a test cannot be captured.
+    }
+    const rect = element.getBoundingClientRect();
+    const walks =
+      event.pointerType !== "mouse" &&
+      (onStick || event.clientX < rect.left + rect.width / 2) &&
+      ![...fingers.values()].some((finger) => finger.walks);
+    const middle = onStick ? joystick.getBoundingClientRect() : null;
+    const finger: Finger = {
+      x: event.clientX,
+      y: event.clientY,
+      startX: middle ? middle.left + middle.width / 2 : event.clientX,
+      startY: middle ? middle.top + middle.height / 2 : event.clientY,
+      travel: onStick ? TAP_SLOP_PX : 0,
+      walks,
+    };
+    fingers.set(event.pointerId, finger);
+    if (onStick && walks) {
+      steer(finger);
+      handlers.used();
+    }
+  };
+
+  const move = (event: PointerEvent): void => {
+    const finger = fingers.get(event.pointerId);
+    if (!finger || captured()) return;
+    const [dx, dy] = [event.clientX - finger.x, event.clientY - finger.y];
+    finger.x = event.clientX;
+    finger.y = event.clientY;
+    finger.travel += Math.abs(dx) + Math.abs(dy);
+    if (finger.walks) {
+      if (finger.travel < TAP_SLOP_PX) return;
+      steer(finger);
+    } else {
+      handlers.look(dx, dy);
+      if (finger.travel < TAP_SLOP_PX) return;
+    }
+    handlers.used();
+  };
+
+  const release = (event: PointerEvent, cancelled: boolean): void => {
+    const finger = fingers.get(event.pointerId);
+    if (!finger) return;
+    fingers.delete(event.pointerId);
+    if (finger.walks) {
+      push = { forward: 0, strafe: 0 };
+      handlers.stick(null);
+    }
+    if (cancelled || finger.travel >= TAP_SLOP_PX) return;
+    if (event.pointerType === "mouse" && !captureRefused && "requestPointerLock" in element) void capture(finger);
+    else handlers.tap(finger.x, finger.y);
+  };
+
+  for (const target of [element, joystick]) {
+    target.addEventListener("pointerdown", (event) => down(event, target === joystick), { signal });
+    target.addEventListener("pointermove", move, { signal });
+    target.addEventListener("pointerup", (event) => release(event, false), { signal });
+    target.addEventListener("pointercancel", (event) => release(event, true), { signal });
+    target.addEventListener("contextmenu", (event) => event.preventDefault(), { signal });
+  }
   element.addEventListener(
-    "pointerdown",
+    "wheel",
     (event) => {
       event.preventDefault();
-      element.setPointerCapture?.(event.pointerId);
-      const rect = element.getBoundingClientRect();
-      if (event.pointerType !== "mouse" && !stick && event.clientX < rect.left + rect.width / 2) {
-        stick = { id: event.pointerId, x: event.clientX, y: event.clientY, forward: 0, strafe: 0 };
-      } else {
-        looking.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      handlers.zoom(Math.sign(event.deltaY));
+    },
+    { signal, passive: false },
+  );
+
+  document.addEventListener(
+    "pointerlockchange",
+    () => {
+      if (!captured()) {
+        releasedAt = performance.now();
+        pressed.clear();
       }
+      handlers.captured(captured());
     },
     { signal },
   );
-
-  element.addEventListener(
-    "pointermove",
+  document.addEventListener(
+    "mousemove",
     (event) => {
-      if (stick && event.pointerId === stick.id) {
-        stick.strafe = clamp((event.clientX - stick.x) / STICK_RADIUS_PX);
-        stick.forward = clamp((stick.y - event.clientY) / STICK_RADIUS_PX);
-        onInput();
-        return;
-      }
-      const last = looking.get(event.pointerId);
-      if (!last) return;
-      onLook(event.clientX - last.x, event.clientY - last.y);
-      looking.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      // Some browsers report a jump when the capture starts.
+      if (!captured() || Math.abs(event.movementX) > 400 || Math.abs(event.movementY) > 400) return;
+      handlers.look(event.movementX * CAPTURED_LOOK, event.movementY * CAPTURED_LOOK);
+      handlers.used();
     },
     { signal },
   );
-
-  const release = (event: PointerEvent): void => {
-    if (stick?.id === event.pointerId) stick = null;
-    looking.delete(event.pointerId);
-  };
-  element.addEventListener("pointerup", release, { signal });
-  element.addEventListener("pointercancel", release, { signal });
 
   window.addEventListener(
     "keydown",
     (event) => {
       running = event.shiftKey;
-      if (!(event.code in KEYS) || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (isEditableElementFocused(document.activeElement)) return;
-      event.preventDefault();
-      pressed.add(event.code);
-      onInput();
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest("dialog")) return;
+      // A slider keeps its arrow keys. The letters still walk.
+      const slider = target instanceof HTMLInputElement && target.type === "range";
+      if (slider && event.code.startsWith("Arrow")) return;
+      if (!slider && target?.matches("input, textarea, select")) return;
+
+      const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code);
+      if (digit) {
+        if (!event.repeat) handlers.viewpoint(Number(digit[1]) - 1);
+      } else if (event.code === "KeyN") {
+        if (!event.repeat) handlers.toggleNames();
+      } else if (event.code === "Escape") {
+        handlers.close();
+      } else if (event.code === "Space") {
+        // Space presses a focused button.
+        if (target?.matches("button")) return;
+        event.preventDefault();
+        handlers.jump();
+      } else if (event.code in KEYS || event.code in TURN_KEYS) {
+        event.preventDefault();
+        pressed.add(event.code);
+        handlers.used();
+      } else return;
+      handlers.changed();
     },
     { signal },
   );
@@ -96,28 +256,28 @@ export function attachWalkControls(
     { signal },
   );
   // The browser sends no release events to a window that lost the focus.
-  window.addEventListener(
-    "blur",
-    () => {
-      pressed.clear();
-      looking.clear();
-      stick = null;
-      running = false;
-    },
-    { signal },
-  );
+  window.addEventListener("blur", reset, { signal });
 
   return {
     input() {
-      let forward = stick?.forward ?? 0;
-      let strafe = stick?.strafe ?? 0;
+      let { forward, strafe } = push;
+      let turn = 0;
       for (const code of pressed) {
-        forward += KEYS[code]![0];
-        strafe += KEYS[code]![1];
+        const step = KEYS[code];
+        if (step) {
+          forward += step[0];
+          strafe += step[1];
+        } else if (captured() && code.startsWith("Arrow")) {
+          // With the captured mouse, the arrows step aside as A and D do.
+          strafe += TURN_KEYS[code]!;
+        } else turn += TURN_KEYS[code]!;
       }
-      return { forward: clamp(forward), strafe: clamp(strafe), run: running };
+      return { forward: clamp(forward), strafe: clamp(strafe), turn: clamp(turn), run: running };
     },
-    dispose: () => abort.abort(),
+    dispose() {
+      abort.abort();
+      if (captured()) document.exitPointerLock();
+    },
   };
 }
 

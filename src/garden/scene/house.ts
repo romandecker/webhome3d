@@ -22,10 +22,16 @@ function edgeTrim(kit: Kit, outline: readonly Point[], top: number, width: numbe
   const result = group();
   const metal = kit.material(TRIM);
   const middle = offsetOutline(outline, -width / 2 + 3);
-  middle.forEach((a, i) => {
-    const b = middle[(i + 1) % middle.length]!;
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) * M;
-    const strip = box(length + 0.05, 0.1, width * M, metal, ((a[0] + b[0]) / 2) * M, top, ((a[1] + b[1]) / 2) * M);
+  outline.forEach((a, i) => {
+    const next = (i + 1) % outline.length;
+    const b = outline[next]!;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    // Each strip is as long as the wall, so that the corners stay covered.
+    const across: Point = [-(b[1] - a[1]) / length, (b[0] - a[0]) / length];
+    const inwards = (middle[i]![0] - a[0]) * across[0] + (middle[i]![1] - a[1]) * across[1];
+    const x = ((a[0] + b[0]) / 2 + across[0] * inwards) * M;
+    const z = ((a[1] + b[1]) / 2 + across[1] * inwards) * M;
+    const strip = box(length * M + 0.06, 0.1, width * M, metal, x, top, z);
     strip.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]);
     result.add(strip);
   });
@@ -72,7 +78,7 @@ export function buildSolarPanels(
   const { minX, minY, maxY } = boundsOf(panels.outline);
   const inRow = Math.max(1, Math.floor(((maxY - minY) * M - 0.6) / 1.8));
   const geometry = new THREE.BoxGeometry(1, 0.04, 1.72);
-  const modules = new THREE.InstancedMesh(geometry, kit.material("#1b2640"), panels.moduleCount);
+  const modules = new THREE.InstancedMesh(geometry, kit.material("#141c2c", { roughness: 0.18, metalness: 0.5 }), panels.moduleCount);
   const dummy = new THREE.Object3D();
   for (let i = 0; i < panels.moduleCount; i++) {
     dummy.position.set(

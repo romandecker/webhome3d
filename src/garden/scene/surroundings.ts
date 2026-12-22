@@ -6,6 +6,7 @@ import type { FullPlant } from "../plants.ts";
 import type { Height } from "../terrain.ts";
 import { hillHeight, streetFrame } from "./ground.ts";
 import { box, group, M, mesh, type Kit } from "./kit.ts";
+import type { Wind } from "./perennials.ts";
 import { addWoody, type Placement, type TreeModels, type TreeParts } from "./trees.ts";
 
 /** Position along the street and away from it, in cm, then sizes in metres. */
@@ -30,13 +31,14 @@ export interface SurroundingsInput {
   height: Height;
   month: number;
   tree: FullPlant;
+  wind: Wind;
 }
 
 export function buildSurroundings(
   kit: Kit,
   models: TreeModels,
   parts: TreeParts,
-  { boundary, streetEdge, height, month, tree }: SurroundingsInput,
+  { boundary, streetEdge, height, month, tree, wind }: SurroundingsInput,
 ): THREE.Group {
   const result = group();
   const random = seededRandom(77);
@@ -91,8 +93,11 @@ export function buildSurroundings(
     const r = 7500 + 5200 * random();
     plantTree(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 0.7 + 0.6 * random());
   }
-  addWoody(result, kit, models, parts, "Umgebungsbaum", tree, places, month, 3);
+  addWoody(result, kit, models, parts, "Umgebungsbaum", tree, places, month, wind, 3);
   result.add(forest(kit, [cx, cy], height, month, random));
+  result.traverse((object) => {
+    object.userData["noShadow"] = true;
+  });
   return result;
 }
 

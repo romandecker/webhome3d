@@ -15,6 +15,8 @@ export interface ObjectSize {
 
 export interface BuiltObject {
   object: THREE.Group;
+  /** Where a lamp on the object gives light, in the frame of the object. */
+  lamp?: Vector;
   /** Vegetables of a raised bed, in the frame of the object. */
   plants?: { plant: string; x: number; y: number; z: number; rotation: number }[];
 }
@@ -63,10 +65,11 @@ const shed: Build = (kit, { width: w, depth: d, height: h }) => {
   const window = Math.min(0.72, w / 4);
   result.add(
     box(0.9, 0.72, 0.05, dark, window, 1.42, front + 0.015),
-    box(0.8, 0.62, 0.04, kit.material("#3a4a52"), window, 1.42, front + 0.03),
+    box(0.8, 0.62, 0.04, kit.material("#27343a", { roughness: 0.05, metalness: 0.3 }), window, 1.42, front + 0.03),
     box(0.03, 0.62, 0.05, dark, window, 1.42, front + 0.035),
   );
-  return { object: result };
+  result.add(cylinder(0.045, 0.045, 0.16, dark, 0.1, 2.0, front + 0.1));
+  return { object: result, lamp: [0.1, 1.9, front + 0.3] };
 };
 
 const raisedBed: Build = (kit, { width: w, depth: d, height: h }) => {
@@ -332,8 +335,8 @@ const lounge: Build = (kit) => {
 
 /** The length runs along x, and the front is +x. */
 const car: Build = (kit) => {
-  const paint = kit.own(new THREE.MeshPhongMaterial({ color: "#7e2f2b", specular: "#888888", shininess: 60 }));
-  const glass = kit.own(new THREE.MeshPhongMaterial({ color: "#1c262d", specular: "#aaaaaa", shininess: 90 }));
+  const paint = kit.material("#7e2f2b", { roughness: 0.3, metalness: 0.4 });
+  const glass = kit.material("#141a1e", { roughness: 0.06, metalness: 0.4 });
   const tyre = kit.material("#1a1c1e");
   const result = group();
   type Step = [x: number, y: number, cx?: number, cy?: number];

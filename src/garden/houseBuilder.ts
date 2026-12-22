@@ -166,12 +166,30 @@ export async function buildHouse(
 }
 
 /** Outdoor light shows on glass, so a window looks dark from outside. */
+const GLASS_OUTSIDE = 0.5;
+/** From inside, the garden shows through. */
+const GLASS_INSIDE = 0.06;
+
+/** Darkens the glass of a group and marks it. Copies of a material keep the mark. */
 function darkenGlass(group: THREE.Group): void {
   for (const child of group.children) {
-    const material = (child as THREE.Mesh).material as THREE.MeshLambertMaterial;
+    const material = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
     if (material.opacity >= 1 || material.map) continue;
-    material.color.set("#27353d");
-    material.opacity = 0.55;
+    material.color.set("#1c2529");
+    material.opacity = GLASS_OUTSIDE;
+    material.userData["glass"] = true;
+    material.roughness = 0.04;
+    material.metalness = 0.3;
+  }
+}
+
+/** Clears the glass for a visitor inside the house, so that the garden shows through. */
+export function setGlass(roots: readonly THREE.Object3D[], inside: boolean): void {
+  for (const root of roots) {
+    root.traverse((object) => {
+      const material = (object as THREE.Mesh).material as THREE.Material | undefined;
+      if (material?.userData?.["glass"]) material.opacity = inside ? GLASS_INSIDE : GLASS_OUTSIDE;
+    });
   }
 }
 
@@ -189,7 +207,7 @@ function disposeMeshes(group: THREE.Group): void {
   for (const child of group.children) {
     const mesh = child as THREE.Mesh;
     mesh.geometry.dispose();
-    const material = mesh.material as THREE.MeshLambertMaterial;
+    const material = mesh.material as THREE.MeshStandardMaterial;
     material.map?.dispose();
     material.dispose();
   }
@@ -199,7 +217,7 @@ function disposeMeshes(group: THREE.Group): void {
 function addPlaster(group: THREE.Group, plaster: THREE.Texture, colors: Set<string>): void {
   for (const child of group.children) {
     const mesh = child as THREE.Mesh;
-    const material = mesh.material as THREE.MeshLambertMaterial;
+    const material = mesh.material as THREE.MeshStandardMaterial;
     if (material.map || !colors.has(`#${material.color.getHexString()}`)) continue;
     const position = mesh.geometry.getAttribute("position");
     const normal = mesh.geometry.getAttribute("normal");

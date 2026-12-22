@@ -92,7 +92,7 @@ describe("SceneConverter", () => {
     const converter = new SceneConverter();
     converter.add(shape(appearance));
 
-    const material = meshesOf(converter)[0]!.material as THREE.MeshLambertMaterial;
+    const material = meshesOf(converter)[0]!.material as THREE.MeshStandardMaterial;
 
     expect(material.color.getHex()).toBe(0xff0000);
     expect(material.opacity).toBeCloseTo(0.75);
@@ -144,7 +144,7 @@ describe("SceneConverter", () => {
     converter.add(shape(appearance));
 
     const mesh = meshesOf(converter)[0]!;
-    const material = mesh.material as THREE.MeshLambertMaterial;
+    const material = mesh.material as THREE.MeshStandardMaterial;
 
     expect(Array.from(mesh.geometry.getAttribute("uv").array)).toEqual([0, 0, 1, 0, 0, 1]);
     expect(material.map?.image).toBe(image);
@@ -163,7 +163,7 @@ describe("SceneConverter", () => {
     let changes = 0;
     const converter = new SceneConverter(() => changes++);
     converter.add(shape(appearance, triangle(true)));
-    const map = (meshesOf(converter)[0]!.material as THREE.MeshLambertMaterial).map!;
+    const map = (meshesOf(converter)[0]!.material as THREE.MeshStandardMaterial).map!;
     const versionBefore = map.version;
 
     image.complete = true;

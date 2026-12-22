@@ -1,19 +1,12 @@
 # Garden view
 
-> **Status: prototype.** This guide describes the target behaviour and version 1
-> of the garden data format. Update it when the code differs.
+> **Status.** This guide describes the behaviour and version 1 of the garden
+> data format. Update it when the code differs.
 >
-> Built: the house with roof, canopies, solar panels, chimneys and facade
-> colours. Terrain, surfaces, beds, plants, garden objects, fences, lamp bodies
-> and the invented surroundings. Flat ground and a flat roof for plans without
-> garden data. Stage and month in the code of the view. The start position is
-> the first viewpoint. A walking camera at fixed eye height. On a computer, drag
-> to look around.
+> Built: the scene, the sky and the sun, shadows, night light, wind, the robot
+> mower and all controls on screen.
 >
-> Not built: sky, sun position, shadows, night light, wind, the mower moving,
-> stage and month controls, viewpoint buttons, map, names, info cards, eye height
-> choice, jump, collision, automatic quality, tap to walk, mouse capture and
-> offline use.
+> Not built: export and import of garden data, and offline use.
 
 Garden view shows a plan as a realistic, walkable scene: the house, the garden,
 the sun and the seasons. It works for every plan. A plan with garden data shows
@@ -52,8 +45,21 @@ the light. The scene uses the current plan, including scratch edits. The user
 cannot edit in Garden view, so a rebuild is not necessary while it is open.
 
 The view in the code offers `getStages`, `getStage`, `setStage`, `getMonth`,
-`setMonth`, `getViewpoints`, `goToViewpoint` and `getProblem`. The default is
-the default stage and the present month.
+`setMonth`, `getHour`, `setHour`, `getViewpoints`, `goToViewpoint`, `getPose`,
+`setPose`, `getEyeHeight`, `getMower`, `getStats` and `getProblem`.
+
+At the start, the view shows the default stage, the present month and the time
+16:30. In winter, this time is at dusk or after sunset. The visitor stands at
+the first viewpoint. The month and time sliders change this.
+
+### Sun and time
+
+- The location, the time zone and the north direction come from the compass of
+  the plan.
+- The slider shows local time, from 05:00 to 23:00.
+- A month stands for its 21st day. The difference to UTC is that of the time
+  zone on this day. So summer time applies from April to October in Europe.
+- If the time zone is not known, the longitude gives the difference.
 
 ### Rules for plan objects
 
@@ -101,13 +107,27 @@ invented neighbour houses.
 
 | Action | Phone and tablet | Computer |
 | --- | --- | --- |
-| Walk | Drag on the left side, or tap the ground | W A S D or arrow keys |
-| Look around | Drag on the right side | Click the scene, then move the mouse |
+| Walk | Drag on the left side or on the joystick, or tap the ground | W A S D, or the up and down arrow keys |
+| Look around | Drag on the right side | Click the scene, then move the mouse. Drag also works. |
+| Turn | Drag on the right side | Q and E, or the left and right arrow keys |
 | Run, jump | Not available | Shift, Space |
+| Zoom | Not available | Mouse wheel |
 | Show info | Tap an object | Click with the crosshair on the object |
 | Viewpoints | Buttons | Buttons, or keys 1 to 9 |
 | Show names | Button | Button, or key N |
+| Go to a place | Tap the map | Click the map |
+| Child eye height, help | Button "More" | Button "More" |
 | Release the mouse | Not applicable | Esc |
+
+While the mouse is captured, the left and right arrow keys step aside. The
+first visit with a touch screen shows a short hint.
+
+Walls, fences and large objects stop the visitor. Doors do not, if they stand
+on the floor. Garage doors and fixed windows stop the visitor. A curved wall
+counts as a straight one.
+
+A device that draws fewer than four pictures per second also loses the wind
+and the mower. The view then draws only after a change.
 
 ## Garden data
 

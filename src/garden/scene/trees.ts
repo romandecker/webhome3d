@@ -4,7 +4,7 @@ import { Tree } from "../ezTree/ez-tree.js";
 import { seededRandom } from "../geometry.ts";
 import { inMonths, woodyLeafColor, type FullPlant } from "../plants.ts";
 import type { Kit } from "./kit.ts";
-import { foliageMaterial } from "./perennials.ts";
+import { foliageMaterial, type Wind } from "./perennials.ts";
 
 interface Shape {
   seed: number;
@@ -178,9 +178,9 @@ export function treeParts(kit: Kit): TreeParts {
   const texture = kit.own(blossomTexture());
   return {
     bark: kit.material("#d8cfc6", { map: kit.textures.bark }),
-    blossom: kit.own(new THREE.MeshLambertMaterial({ map: texture, alphaTest: 0.4, side: THREE.DoubleSide })),
+    blossom: kit.own(new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.4, side: THREE.DoubleSide })),
     blossomShape: kit.own(new THREE.PlaneGeometry(0.13, 0.13)),
-    fruit: kit.own(new THREE.MeshLambertMaterial()),
+    fruit: kit.own(new THREE.MeshStandardMaterial()),
     fruitShape: kit.own(new THREE.IcosahedronGeometry(0.028, 0)),
   };
 }
@@ -217,6 +217,7 @@ export function addWoody(
   plant: FullPlant,
   places: Placement[],
   month: number,
+  wind: Wind,
   variant = 0,
 ): void {
   if (places.length === 0) return;
@@ -242,7 +243,7 @@ export function addWoody(
     const color = new THREE.Color(leafColor.from).lerp(new THREE.Color(leafColor.to), leafColor.mix);
     const map = kit.textures[model.shape.leaf];
     const material = foliageMaterial(
-      new THREE.MeshLambertMaterial({
+      new THREE.MeshStandardMaterial({
         map,
         color: color.clone().multiplyScalar(1.5),
         vertexColors: true,
@@ -251,6 +252,7 @@ export function addWoody(
         emissiveMap: map,
         emissiveIntensity: 0.12,
       }),
+      wind,
     );
     add(model.leaves, kit.own(material));
   }
@@ -283,7 +285,7 @@ export function addWoody(
     target.add(instances);
   };
   if (plant.flowerColor && inMonths(month, plant.flowerMonths)) {
-    scatter(parts.blossomShape, parts.blossom, plant.form === "tree" ? 1800 : 300, 0.16, plant.flowerColor);
+    scatter(parts.blossomShape, parts.blossom, plant.form === "tree" ? 2600 : 420, 0.16, plant.flowerColor);
   }
   const bears = places.some((place) => (place.growth ?? 1) > 0.7);
   if (bears && plant.fruitColor && inMonths(month, plant.fruitMonths)) {

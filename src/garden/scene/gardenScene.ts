@@ -7,23 +7,29 @@ import { plantsOf, type FullPlant } from "../plants.ts";
 import { GROUND_FLOOR, type Site, type StageSite } from "../site.ts";
 import { buildFence, buildLamp } from "./fences.ts";
 import { buildGround, type Ground, type PaintedArea } from "./ground.ts";
+import type { Lamp } from "./daylight.ts";
 import { buildCanopy, buildChimney, buildRoof, buildSolarPanels, roofTopAt } from "./house.ts";
 import { group, M, prism, scaleUv, type Kit } from "./kit.ts";
 import { mergeByLook } from "./merge.ts";
 import { buildObject } from "./objects.ts";
-import { foliageMaterial, perennialGeometry } from "./perennials.ts";
+import { foliageMaterial, perennialGeometry, type Wind } from "./perennials.ts";
 import { buildSurroundings } from "./surroundings.ts";
 import { addWoody, treeParts, type Placement, type TreeModels } from "./trees.ts";
 
 export interface GardenScene {
   group: THREE.Group;
   ground: Ground;
+  /** Lamps that light up at dusk. */
+  lamps: Lamp[];
+  /** Sets how much the lamps glow, 0 to 1. */
+  setNight(night: number): void;
   dispose(): void;
 }
 
 export interface GardenOptions {
   month: number;
   blades: number;
+  wind: Wind;
 }
 
 const SURFACE_TEXTURES = {
@@ -40,7 +46,7 @@ export function buildGarden(
   models: TreeModels,
   site: Site,
   stage: StageSite,
-  { month, blades }: GardenOptions,
+  { month, blades, wind }: GardenOptions,
 ): GardenScene {
   const { plan, data } = site;
   const plants = plantsOf(data);
@@ -48,6 +54,10 @@ export function buildGarden(
   const result = group();
   /** Static parts, which merge by look at the end. */
   const solid = group();
+  /** Lamp bodies. Their glass glows, so they merge on their own. */
+  const lampBodies = group();
+  const glass = kit.own(new THREE.MeshStandardMaterial({ color: "#fff3da", emissive: "#ffd79a", emissiveIntensity: 0 }));
+  const lamps: Lamp[] = [];
   const { terrain, groundAt } = stage;
 
   // Plants of one species share one draw call, also across beds.
@@ -120,6 +130,7 @@ export function buildGarden(
       built.object.rotation.y = -piece.angle;
       solid.add(built.object);
       built.object.updateMatrixWorld(true);
+      if (built.lamp) lamps.push({ position: built.object.localToWorld(new THREE.Vector3(...built.lamp)), power: 3 });
       const random = seededRandom(hashText(piece.id));
       for (const spot of built.plants ?? []) {
         if (!plants.has(spot.plant)) continue;
@@ -165,7 +176,9 @@ export function buildGarden(
   for (const light of data?.lights ?? []) {
     if (!isInStage(light, stageId)) continue;
     const canopy = house?.canopies?.find((c) => insideCanopy(c.outline, light.x, light.y));
-    solid.add(buildLamp(kit, light, groundAt(light.x, light.y), canopy?.bottom ?? 280));
+    const built = buildLamp(kit, light, groundAt(light.x, light.y), canopy?.bottom ?? 280, glass);
+    lampBodies.add(built.body);
+    lamps.push(built.lamp);
   }
 
   // ---------- Surroundings ----------
@@ -178,6 +191,7 @@ export function buildGarden(
       height: terrain,
       month,
       tree: plants.get("Umgebungsbaum") as FullPlant,
+      wind,
     });
     for (const child of [...around.children]) (child instanceof THREE.InstancedMesh ? result : solid).add(child);
   }
@@ -189,12 +203,13 @@ export function buildGarden(
     hills: Boolean(siteData?.surroundings),
     month,
     blades,
+    wind,
   });
   result.add(ground.group);
 
   // ---------- Plants ----------
   const geometries: THREE.BufferGeometry[] = [];
-  const leafMaterial = kit.own(foliageMaterial(new THREE.MeshLambertMaterial({ vertexColors: true })));
+  const leafMaterial = kit.own(foliageMaterial(new THREE.MeshStandardMaterial({ vertexColors: true }), wind, 1.6));
   for (const [name, matrices] of perennials) {
     const plant = plants.get(name)!;
     const geometry = perennialGeometry(name, plant, month);
@@ -214,20 +229,37 @@ export function buildGarden(
     const variants = plants.get(name)!.form === "shrub" && places.length > 1 ? 2 : 1;
     for (let v = 0; v < variants; v++) {
       const own = places.filter((_, i) => i % variants === v);
-      addWoody(result, kit, models, parts, name, plants.get(name)!, own, month, v);
+      addWoody(result, kit, models, parts, name, plants.get(name)!, own, month, wind, v);
     }
   }
 
   const merged = mergeByLook([solid]);
+  const mergedLamps = mergeByLook([lampBodies]);
+  const glowing = mergedLamps.group.children
+    .map((child) => (child as THREE.Mesh).material as THREE.MeshStandardMaterial)
+    .filter((material) => material.emissive.getHex() === glass.emissive.getHex());
+  lampBodies.traverse((object) => {
+    if (object instanceof THREE.Mesh) (object.geometry as THREE.BufferGeometry).dispose();
+  });
   solid.traverse((object) => {
     if (object instanceof THREE.InstancedMesh) object.dispose();
     else if (object instanceof THREE.Mesh) (object.geometry as THREE.BufferGeometry).dispose();
   });
-  result.add(merged.group);
+  result.add(merged.group, mergedLamps.group);
+  castShadows(result);
+  // The ground only receives shadows.
+  ground.group.traverse((object) => {
+    object.castShadow = false;
+    object.receiveShadow = true;
+  });
 
   return {
     group: result,
     ground,
+    lamps,
+    setNight(night) {
+      for (const material of glowing) material.emissiveIntensity = 7 * night;
+    },
     dispose() {
       result.traverse((object) => {
         if (object instanceof THREE.InstancedMesh) object.dispose();
@@ -237,8 +269,19 @@ export function buildGarden(
       });
       geometries.forEach((geometry) => geometry.dispose());
       merged.dispose();
+      mergedLamps.dispose();
     },
   };
+}
+
+/** Solid things cast and receive shadows. Glass and nets cast none. */
+export function castShadows(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    object.receiveShadow = true;
+    const material = object.material as THREE.Material | THREE.Material[];
+    object.castShadow = !object.userData["noShadow"] && !(Array.isArray(material) ? material : [material])[0]!.transparent;
+  });
 }
 
 function insideCanopy(outline: Point[], x: number, y: number): boolean {
