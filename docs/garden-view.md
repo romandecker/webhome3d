@@ -1,7 +1,12 @@
 # Garden view
 
-> **Status: design, not built yet.** This guide describes the target behaviour
-> and version 1 of the garden data format. Update it when the code differs.
+> **Status: prototype.** This guide describes the target behaviour and version 1
+> of the garden data format. Update it when the code differs.
+>
+> Built: the walls, rooms and furniture of the plan, a simple light, a flat
+> ground and a walking camera. The camera uses fixed eye height. On a computer,
+> drag to look around. Not built: everything that needs garden data, plants,
+> terrain, sky, sun, collision, tap to walk and mouse capture.
 
 Garden view shows a plan as a realistic, walkable scene: the house, the garden,
 the sun and the seasons. It works for every plan. A plan with garden data shows

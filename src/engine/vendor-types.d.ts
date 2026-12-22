@@ -19,7 +19,24 @@ declare module "sweethome3dts/SweetHome3D" {
     getImage(): unknown;
   }
 
+  export interface Content {
+    getURL(): string;
+  }
+
+  export interface HomeTexture {
+    getImage(): Content;
+  }
+
+  export interface HomeMaterial {
+    getTexture(): HomeTexture | null;
+  }
+
+  export interface Baseboard {
+    getTexture(): HomeTexture | null;
+  }
+
   export class Level {
+    isViewableAndVisible(): boolean;
     getName(): string;
     isViewable(): boolean;
     getElevation(): number;
@@ -28,6 +45,11 @@ declare module "sweethome3dts/SweetHome3D" {
   }
 
   export class Wall {
+    getLevel(): Level | null;
+    getLeftSideTexture(): HomeTexture | null;
+    getRightSideTexture(): HomeTexture | null;
+    getLeftSideBaseboard(): Baseboard | null;
+    getRightSideBaseboard(): Baseboard | null;
     getXStart(): number;
     getYStart(): number;
     getXEnd(): number;
@@ -90,6 +112,9 @@ declare module "sweethome3dts/SweetHome3D" {
   }
 
   export class Room {
+    getLevel(): Level | null;
+    getFloorTexture(): HomeTexture | null;
+    getCeilingTexture(): HomeTexture | null;
     getName(): string | null;
     getArea(): number;
     // [x, y] pairs; deep-copied by the engine on every call.
@@ -115,6 +140,11 @@ declare module "sweethome3dts/SweetHome3D" {
   }
 
   export class HomePieceOfFurniture {
+    getLevel(): Level | null;
+    isVisible(): boolean;
+    getModel(): Content;
+    getTexture(): HomeTexture | null;
+    getModelMaterials(): (HomeMaterial | null)[] | null;
     getName(): string;
     getX(): number;
     getY(): number;
@@ -137,6 +167,10 @@ declare module "sweethome3dts/SweetHome3D" {
   }
 
   export class HomeDoorOrWindow extends HomePieceOfFurniture {}
+
+  export class HomeFurnitureGroup extends HomePieceOfFurniture {
+    getFurniture(): HomePieceOfFurniture[];
+  }
 
   // The five selectable types the object inspector doesn't cover (ADR-0002).
   // Declared here (rather than left as `unknown`) so the selection strip can
@@ -171,6 +205,7 @@ declare module "sweethome3dts/SweetHome3D" {
     getRooms(): Room[];
     getFurniture(): HomePieceOfFurniture[];
     getDimensionLines(): DimensionLine[];
+    deletePieceOfFurniture(piece: HomePieceOfFurniture): void;
     getName(): string | null;
     getBackgroundImage(): BackgroundImage | null;
     getSelectedItems(): Selectable[];
@@ -462,15 +497,140 @@ declare module "sweethome3dts/HomeRecorder/HomeRecorder" {
 }
 
 declare module "sweethome3dts/Wall3D" {
-  // Ambient type kept intentionally loose: our only use of this module is a
-  // documented runtime patch (see vendorGlobalCompat.ts) that reassigns an
-  // internal static property, not a typed API surface we otherwise call.
-  export const Wall3D: unknown;
+  import type { Home, Wall } from "sweethome3dts/SweetHome3D";
+  import type { Group3D } from "sweethome3dts/scene3d";
+  export class Wall3D extends Group3D {
+    constructor(wall: Wall, home: Home, preferences: null, waitForLoading: boolean);
+  }
+}
+
+declare module "sweethome3dts/Room3D" {
+  import type { Home, Room } from "sweethome3dts/SweetHome3D";
+  import type { Group3D } from "sweethome3dts/scene3d";
+  export class Room3D extends Group3D {
+    constructor(
+      room: Room,
+      home: Home,
+      preferences: null,
+      ignoreCeilingPart: boolean,
+      waitForLoading: boolean,
+    );
+  }
+}
+
+declare module "sweethome3dts/HomePieceOfFurniture3D" {
+  import type { Home, HomePieceOfFurniture } from "sweethome3dts/SweetHome3D";
+  import type { Group3D } from "sweethome3dts/scene3d";
+  export class HomePieceOfFurniture3D extends Group3D {
+    constructor(
+      piece: HomePieceOfFurniture,
+      home: Home,
+      preferences: null,
+      waitForLoading: boolean,
+    );
+  }
 }
 
 declare module "sweethome3dts/ModelManager" {
+  import type { Content } from "sweethome3dts/SweetHome3D";
   export class ModelManager {
     static getInstance(): ModelManager;
+    // The cache of loaded models, keyed by content URL.
+    loadedModelNodes: Record<string, unknown>;
+    loadModel(
+      content: Content,
+      synchronous: boolean,
+      observer: { modelUpdated(): void; modelError(): void },
+    ): void;
+  }
+}
+
+declare module "sweethome3dts/TextureManager" {
+  import type { Content } from "sweethome3dts/SweetHome3D";
+  export class TextureManager {
+    static getInstance(): TextureManager;
+    loadTexture(
+      content: Content,
+      angle: number,
+      synchronous: boolean,
+      observer: { textureUpdated(): void; textureError(): void },
+    ): void;
+  }
+}
+
+// The engine's Java3D-like scene graph. The classes are also constructible,
+// which the converter's tests use.
+declare module "sweethome3dts/scene3d" {
+  import type { mat3, mat4, vec2, vec3 } from "gl-matrix";
+
+  export class Node3D {}
+
+  export class Group3D extends Node3D {
+    addChild(child: Node3D): void;
+    getChildren(): Node3D[];
+  }
+
+  export class TransformGroup3D extends Group3D {
+    constructor(transform?: mat4);
+    getTransform(out: mat4): void;
+  }
+
+  export class SharedGroup3D extends Group3D {}
+
+  export class Link3D extends Node3D {
+    constructor(sharedGroup: SharedGroup3D);
+    getSharedGroup(): SharedGroup3D;
+  }
+
+  export class Shape3D extends Node3D {
+    addGeometry(geometry: IndexedTriangleArray3D): void;
+    getGeometries(): object[];
+    getAppearance(): Appearance3D | null;
+    setAppearance(appearance: Appearance3D): void;
+  }
+
+  export interface TextureCoordinatesGeneration {
+    planeS: ArrayLike<number>;
+    planeT: ArrayLike<number>;
+  }
+
+  export class Appearance3D {
+    static readonly CULL_NONE: number;
+    static readonly CULL_FRONT: number;
+    isVisible(): boolean;
+    setVisible(visible: boolean): void;
+    getDiffuseColor(): vec3 | undefined;
+    setDiffuseColor(color: vec3): void;
+    getTransparency(): number | undefined;
+    setTransparency(transparency: number): void;
+    getIllumination(): number | null | undefined;
+    getCullFace(): number | undefined;
+    setCullFace(cullFace: number): void;
+    isBackFaceNormalFlip(): boolean;
+    getTextureImage(): any;
+    setTextureImage(image: unknown): void;
+    getTextureCoordinatesGeneration(): TextureCoordinatesGeneration | null | undefined;
+    setTextureCoordinatesGeneration(generation: TextureCoordinatesGeneration): void;
+    getTextureTransform(): mat3 | null | undefined;
+    setTextureTransform(transform: mat3 | number[]): void;
+  }
+
+  export class IndexedTriangleArray3D {
+    constructor(
+      vertices: vec3[],
+      vertexIndices: number[],
+      textureCoordinates: vec2[],
+      textureCoordinateIndices: number[],
+      normals: vec3[],
+      normalIndices: number[],
+    );
+    vertices: vec3[];
+    vertexIndices: number[];
+    textureCoordinates?: vec2[];
+    textureCoordinateIndices?: number[];
+    normals?: vec3[];
+    normalIndices?: number[];
+    hasTextureCoordinates(): boolean;
   }
 }
 

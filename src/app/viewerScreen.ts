@@ -59,13 +59,17 @@ import {
   findSelectedLevelIndex,
   isLevelSwitcherVisible,
 } from "../engine/levelSwitcherModel.ts";
+// Types only. #openGardenView imports the module, so three.js loads on first use.
+import type { GardenView } from "../garden/gardenView.ts";
 
-type ViewMode = "2d" | "3d";
+type ViewMode = "2d" | "3d" | "garden";
 
 /**
  * Default view is 2D top-down, toggled to 3D — see docs/adr/0003.
  * Both containers are mounted immediately (mountViewer wires up both views
  * regardless of which is visible); only one is shown at a time via CSS.
+ * Garden view (docs/adr/0014) is different: it is built on each visit and
+ * disposed on leave.
  */
 export class PlanViewerScreen extends HTMLElement {
   #viewerEl!: HTMLElement;
@@ -74,6 +78,13 @@ export class PlanViewerScreen extends HTMLElement {
   #planEl!: HTMLElement;
   #view3DEl!: HTMLElement;
   #toggleButton!: HTMLButtonElement;
+  #to3DButton!: HTMLButtonElement;
+  #gardenButton!: HTMLButtonElement;
+  #gardenEl!: HTMLElement;
+  #gardenMessageEl!: HTMLElement;
+  #gardenView: GardenView | null = null;
+  // Changes on each open and close, so a late import can tell it is stale.
+  #gardenVisit = 0;
   #cameraButton!: HTMLButtonElement;
   #settingsDialog!: SettingsDialog;
   #selectionStrip!: SelectionStrip;
@@ -105,6 +116,8 @@ export class PlanViewerScreen extends HTMLElement {
   #isMac = /Mac|iPhone|iPod|iPad/.test(navigator.platform || navigator.userAgent);
   #handleKeydown = (event: KeyboardEvent): void => {
     if (isEditableElementFocused(document.activeElement)) return;
+    // Garden view does not allow edits, and builds its scene only once.
+    if (this.#mode === "garden") return;
     const undoRedo = this.#mounted?.undoRedo;
     if (!undoRedo) return;
 
@@ -143,6 +156,17 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer__status {
           flex: 1;
           white-space: pre-wrap;
+        }
+        /* A phone has no room for the status beside all the buttons. It gets
+           its own row, so the Garden button stays on screen. */
+        @media (max-width: 600px) {
+          .viewer__bar {
+            flex-wrap: wrap;
+          }
+          .viewer__status {
+            flex-basis: 100%;
+            order: 1;
+          }
         }
         .viewer__bar button {
           font-size: 12px;
@@ -206,6 +230,38 @@ export class PlanViewerScreen extends HTMLElement {
           width: 100%;
           height: calc(100% - 32px);
         }
+        .viewer__to3d,
+        .viewer__garden-view {
+          display: none;
+        }
+        .viewer__garden-view {
+          position: absolute;
+          top: 32px;
+          left: 0;
+          width: 100%;
+          height: calc(100% - 32px);
+          overflow: hidden;
+        }
+        .viewer__garden-message {
+          position: absolute;
+          top: 40%;
+          left: 0;
+          right: 0;
+          text-align: center;
+          pointer-events: none;
+        }
+        .viewer.is-garden .viewer__garden-view {
+          display: block;
+        }
+        .viewer.is-garden .viewer__to3d {
+          display: inline-block;
+        }
+        .viewer.is-garden .viewer__measure,
+        .viewer.is-garden .viewer__level,
+        .viewer.is-garden selection-strip,
+        .viewer.is-garden undo-redo-control {
+          display: none;
+        }
         .viewer__plan {
           background-color: #fff;
         }
@@ -243,9 +299,14 @@ export class PlanViewerScreen extends HTMLElement {
           <select class="viewer__level is-hidden" title="Level"></select>
           <button type="button" class="viewer__camera is-hidden" title="Switch to Visitor view">Visitor</button>
           <button type="button" class="viewer__toggle">3D</button>
+          <button type="button" class="viewer__to3d">3D</button>
+          <button type="button" class="viewer__garden" title="Switch to Garden view" disabled>Garden</button>
         </div>
         <div id="home-plan" class="viewer__plan"></div>
         <canvas id="home-3d-view" class="viewer__3d is-hidden" tabindex="1"></canvas>
+        <div class="viewer__garden-view">
+          <div class="viewer__garden-message" role="status"></div>
+        </div>
         <measurement-overlay></measurement-overlay>
         <selection-strip></selection-strip>
         <measurement-bar></measurement-bar>
@@ -265,6 +326,10 @@ export class PlanViewerScreen extends HTMLElement {
     this.#view3DEl = this.#require("#home-3d-view");
     this.#toggleButton = this.#require<HTMLButtonElement>(".viewer__toggle");
     this.#cameraButton = this.#require<HTMLButtonElement>(".viewer__camera");
+    this.#to3DButton = this.#require<HTMLButtonElement>(".viewer__to3d");
+    this.#gardenButton = this.#require<HTMLButtonElement>(".viewer__garden");
+    this.#gardenEl = this.#require(".viewer__garden-view");
+    this.#gardenMessageEl = this.#require(".viewer__garden-message");
     this.#settingsDialog = this.#require("settings-dialog");
     this.#selectionStrip = this.#require("selection-strip");
     this.#undoRedoControl = this.#require("undo-redo-control");
@@ -284,6 +349,12 @@ export class PlanViewerScreen extends HTMLElement {
     });
     this.#toggleButton.addEventListener("click", () => {
       this.#setMode(this.#mode === "2d" ? "3d" : "2d");
+    });
+    this.#to3DButton.addEventListener("click", () => {
+      this.#setMode("3d");
+    });
+    this.#gardenButton.addEventListener("click", () => {
+      if (this.#mode !== "garden") this.#setMode("garden");
     });
     this.#cameraButton.addEventListener("click", () => {
       const mounted = this.#mounted;
@@ -357,6 +428,7 @@ export class PlanViewerScreen extends HTMLElement {
     window.removeEventListener("keydown", this.#handleKeydown);
     this.#unsubscribeUndoRedo?.();
     this.#stopMeasurementLoop();
+    this.#closeGardenView();
     if (this.#objectUrl) URL.revokeObjectURL(this.#objectUrl);
   }
 
@@ -367,6 +439,7 @@ export class PlanViewerScreen extends HTMLElement {
    * Save button never renders (docs/adr/0011).
    */
   loadFile(file: File, driveProvenance: DriveProvenance | null = null): void {
+    if (this.#mode === "garden") this.#setMode("2d");
     this.#fileName = file.name;
     this.#driveProvenance = driveProvenance;
     this.#updateSaveButton();
@@ -408,6 +481,7 @@ export class PlanViewerScreen extends HTMLElement {
         this.#updateScratchIndicator();
         this.#updateUndoRedoControl();
         this.#updateCameraButton();
+        this.#gardenButton.disabled = false;
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
@@ -703,16 +777,50 @@ export class PlanViewerScreen extends HTMLElement {
   }
 
   #setMode(mode: ViewMode): void {
+    const previous = this.#mode;
     this.#mode = mode;
     this.#planEl.classList.toggle("is-hidden", mode !== "2d");
     this.#view3DEl.classList.toggle("is-hidden", mode !== "3d");
     this.#toggleButton.textContent = mode === "2d" ? "3D" : "2D";
+    this.#viewerEl.classList.toggle("is-garden", mode === "garden");
+    this.#gardenButton.classList.toggle("is-active", mode === "garden");
+    if (mode === "garden" && previous !== "garden") void this.#openGardenView();
+    if (mode !== "garden" && previous === "garden") this.#closeGardenView();
     this.#cameraButton.classList.toggle("is-hidden", mode !== "3d");
     // PlanComponent/HomeComponent3D only recompute their canvas size on a
     // window "resize" event (see their windowResizeListener); a CSS
     // display:none -> visible toggle alone leaves a just-shown view's canvas
     // stuck at the zero size it had while hidden.
     window.dispatchEvent(new Event("resize"));
+  }
+
+  async #openGardenView(): Promise<void> {
+    const home = this.#home;
+    if (!home) return;
+    const visit = ++this.#gardenVisit;
+    this.#gardenMessageEl.textContent = "Loading Garden view…";
+    try {
+      const { openGardenView } = await import("../garden/gardenView.ts");
+      if (visit !== this.#gardenVisit) return;
+      const view = openGardenView(this.#gardenEl, home);
+      this.#gardenView = view;
+      await view.ready;
+      if (visit !== this.#gardenVisit) return;
+      const failures = view.getStats()?.failures ?? 0;
+      this.#gardenMessageEl.textContent =
+        failures > 0 ? `Garden view could not show ${failures} objects.` : "";
+    } catch (error) {
+      console.error(error);
+      if (visit !== this.#gardenVisit) return;
+      const message = error instanceof Error ? error.message : String(error);
+      this.#gardenMessageEl.textContent = `Garden view failed: ${message}`;
+    }
+  }
+
+  #closeGardenView(): void {
+    this.#gardenVisit++;
+    this.#gardenView?.dispose();
+    this.#gardenView = null;
   }
 
   #isAerialView(mounted: MountedViewer): boolean {
@@ -747,6 +855,7 @@ export class PlanViewerScreen extends HTMLElement {
     mounted.home.setSelectedItems([]);
     mounted.controller.getPlanController().setMode(PlanController.Mode.PANNING_$LI$());
     this.#toggleButton.disabled = true;
+    this.#gardenButton.disabled = true;
     this.#measureButton.classList.add("is-active");
     this.#measureButton.title = "Exit measurement";
     if (this.#mode !== "2d") this.#setMode("2d");
@@ -770,6 +879,7 @@ export class PlanViewerScreen extends HTMLElement {
     this.#measurementState = exitMeasurement();
     this.#mounted?.controller.getPlanController().setMode(PlanController.Mode.SELECTION_$LI$());
     this.#toggleButton.disabled = false;
+    this.#gardenButton.disabled = false;
     this.#measureButton.classList.remove("is-active");
     this.#measureButton.title = "Measure";
 
@@ -891,6 +1001,11 @@ export class PlanViewerScreen extends HTMLElement {
   /** Test seam: exposes the mounted engine objects without a window global. */
   getMountedViewer(): MountedViewer | null {
     return this.#mounted;
+  }
+
+  /** Test seam: null unless Garden view is open. */
+  getGardenView(): GardenView | null {
+    return this.#gardenView;
   }
 
   #require<T extends Element>(selector: string): T {

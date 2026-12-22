@@ -18,8 +18,10 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.62.0",
+    "@types/gl-matrix": "^2.4.5",
     "@types/jsdom": "^28.0.3",
     "@types/node": "^26.1.1",
+    "@types/three": "^0.188.0",
     "jsdom": "^30.0.1",
     "patch-package": "^8.0.1",
     "typescript": "~5.7.2",
@@ -34,6 +36,7 @@
     "@flyskypie/xml-sax-parser": "^0.1.2",
     "big.js": "^3.2.0",
     "gl-matrix": "^2.8.1",
-    "jszip": "^2.0.0"
+    "jszip": "^2.0.0",
+    "three": "^0.188.0"
   }
 }

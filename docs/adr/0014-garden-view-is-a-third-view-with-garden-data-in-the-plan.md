@@ -6,7 +6,7 @@ overlay. This ADR moves that viewer into webhome3d as **Garden view**, for any
 plan. The [Garden view guide](../garden-view.md) describes the behaviour and the
 data format.
 
-Status: accepted, not built yet.
+Status: accepted. A prototype shows the house.
 
 ## Decisions
 
