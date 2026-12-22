@@ -1,0 +1,255 @@
+# Garden view
+
+> **Status: design, not built yet.** This guide describes the target behaviour
+> and version 1 of the garden data format. Update it when the code differs.
+
+Garden view shows a plan as a realistic, walkable scene: the house, the garden,
+the sun and the seasons. It works for every plan. A plan with garden data shows
+more detail. See
+[ADR-0014](./adr/0014-garden-view-is-a-third-view-with-garden-data-in-the-plan.md)
+for the reasons.
+
+## Where the data comes from
+
+| Data | Source |
+| --- | --- |
+| Walls, doors, windows, rooms, furniture | Plan |
+| Outlines of beds, gravel, paths and terraces | Plan (rooms) |
+| Position, rotation and size of garden objects | Plan (furniture) |
+| North direction and location for the sun | Plan (compass) |
+| Stages, planting, surfaces, info texts | Garden data, linked to plan objects |
+| Plot, terrain heights, drainage hollows | Garden data |
+| Fences, lights, viewpoints | Garden data |
+| Roofs, canopies, solar panels, facade colours | Garden data |
+| Standard plants, object models, textures | Shipped with the app |
+
+Rule: garden data never repeats a position or outline that the plan holds.
+
+## How a scene is built
+
+1. The user opens Garden view. The app loads the Garden view code and textures.
+2. The app reads the garden data from the plan and checks it.
+3. The app selects the objects of the current stage.
+4. It calculates the terrain and paints the surfaces: lawn, soil, gravel, paving.
+5. It converts the house and the furniture from the engine's 3D shapes.
+6. It adds plants, garden objects, fences and lights.
+7. It sets the sky and the sun for the month and the time.
+
+A change of stage or month rebuilds the garden. A change of time only updates
+the light. The scene uses the current plan, including scratch edits. The user
+cannot edit in Garden view, so a rebuild is not necessary while it is open.
+
+### How the app selects the look of an object
+
+1. Garden data has an entry for the object ID: use the type in that entry.
+2. The name or catalog ID is a tree or a shrub: draw a seasonal plant. Use the
+   species from the name, if the app knows it.
+3. All other objects: show the 3D model from the plan.
+
+### Plans without garden data
+
+The scene has a flat lawn, a simple flat roof, sun and seasons. The app estimates
+the plot from the size of the plan. The stage switch is hidden. There are no
+invented neighbour houses.
+
+## Features
+
+- **Sun and sky:** real sun position for the month, time and location. Stars at
+  night. Garden lights switch on at dusk.
+- **Seasons:** leaf colours, blossom, fruit and bare trees for each month.
+- **Movement in the scene:** wind in plants and grass, a robot mower on the lawn.
+  Both stop if the device asks for reduced motion.
+- **Stages:** a switch between the stages of the plan.
+- **Viewpoints:** jump to saved places. One of them can be a bird's-eye view.
+- **Map:** a small plan with the current position. Tap it to jump.
+- **Names and info cards:** labels in the scene, and a text for a tapped object.
+- **Eye height:** adult or child.
+- **Collision:** walls, fences and large objects stop the visitor. Open doors do
+  not.
+- **Automatic quality:** the app lowers the resolution, then the amount of grass,
+  if the frame rate is low.
+
+### Controls
+
+| Action | Phone and tablet | Computer |
+| --- | --- | --- |
+| Walk | Drag on the left side, or tap the ground | W A S D or arrow keys |
+| Look around | Drag on the right side | Click the scene, then move the mouse |
+| Run, jump | Not available | Shift, Space |
+| Show info | Tap an object | Click with the crosshair on the object |
+| Viewpoints | Buttons | Buttons, or keys 1 to 9 |
+| Show names | Button | Button, or key N |
+| Release the mouse | Not applicable | Esc |
+
+## Garden data
+
+### Storage
+
+Garden data is one JSON text in the plan-level property
+`webhome3d.gardenData` in the `.sh3d` file. Drive, the offline cache and Save
+handle it as part of the plan. There is no second file to maintain.
+
+Desktop SweetHome3D keeps the property when it saves the plan.
+
+### Change the garden data
+
+1. Export the garden data from the Garden view menu.
+2. Change the JSON file.
+3. Import the file. The app lists all problems before it changes the plan.
+4. Save the plan. Only plans from Google Drive have Save.
+
+An import can be undone. The exported file is a working copy. You can delete it
+after the import.
+
+### Effect of desktop edits
+
+| Desktop edit | Result |
+| --- | --- |
+| Move or change a wall, bed or object | Garden view follows. No other step. |
+| Rename an object | The link stays. |
+| Add a tree or a shrub | It appears as a seasonal plant. |
+| Add another object | It appears with its own 3D model. |
+| Delete an object | Its entry has no effect. Import and export report it. |
+| Delete an object and draw it again | It has a new ID. Link its entry again. |
+| Move the house or change the plot | Check terrain, fences, lights, viewpoints and roofs. |
+
+### Units
+
+- `x` and `y` are in centimetres, as in SweetHome3D: x to the right, y down.
+- Heights, widths and depths of garden elements are in centimetres.
+- Terrain altitudes are in metres above sea level.
+- Colours are `#rrggbb`. Months are 1 to 12.
+
+### Top-level fields
+
+All fields except `version` are optional.
+
+| Field | Content |
+| --- | --- |
+| `version` | Format version. The first version is `1`. |
+| `stages` | List of `{ id, label }`. The order is the order in the switch. |
+| `defaultStage` | ID of the stage to show first. |
+| `site` | `boundary` (plot outline), `streetEdge` (index of the boundary side at the street), `surroundings` (`true` adds invented neighbour houses, a street and trees). |
+| `terrain` | `zeroAltitude` (floor level), `houseAltitude` (ground at the house), `edgeAltitudes` (list of `[x, y, altitude]` at the boundary), `hollows` (list of `{ line, width, depth }`). |
+| `house` | `roofs`, `canopies`, `solarPanels`, `facades`, `chimneys`. |
+| `plants` | Plants that change or extend the standard plants. |
+| `objects` | Details for plan objects. The key is the plan object ID. |
+| `fences` | List of `{ type, height, lines, gates }`. |
+| `lights` | List of `{ type, x, y }`. Types: `spot`, `wall`, `bollard`, `uplight`. |
+| `viewpoints` | List of `{ name, x, y, lookAt }`. Add `height` for a bird's-eye view. |
+
+Fences, lights, hollows and entries in `objects` can also have `stages`, a list
+of stage IDs. Without it, the element is in all stages. Fences and hollows can
+have `name` and `info`.
+
+### Entries in `objects`
+
+| Field | Used for | Content |
+| --- | --- | --- |
+| `type` | All | See the list below. |
+| `stages` | All | Stages in which the object is visible. |
+| `info` | All | Text for the info card. The title is the name in the plan. |
+| `surface` | `surface` | `gravel`, `crushedStone`, `paving`, `slabs`, `terraceTiles`, `concrete`. |
+| `planting` | `bed` | Plant names with weights, for example `{ "Lavendel": 3 }`. |
+| `underplanting` | `bed` | The same, for low plants between shrubs. |
+| `density` | `bed` | `1` is normal. |
+| `species` | `plant` | A plant name. |
+| `scale` | `plant` | `1` is full size, `0.5` is a young plant. |
+
+Types for rooms: `bed`, `surface`. Types for furniture: `plant`, `shed`,
+`raisedBed`, `sandbox`, `trampoline`, `clothesDryer`, `mowerStation`,
+`heatPump`, `cover`, `diningTable`, `lounge`, `car`.
+
+### Values that differ by stage
+
+Use `byStage` in place of a value. It works for `type`, `surface`, `scale`,
+`info`, `planting` and `underplanting`.
+
+```json
+{ "surface": { "byStage": { "moveIn": "concrete", "target": "terraceTiles" } } }
+```
+
+### Plants
+
+Each plant has a `form`: `cushion`, `grass`, `spike`, `umbel`, `foliage`,
+`fern`, `shrub` or `tree`. Other fields: `height`, `width`, `leafColor`,
+`flowerColor`, `flowerMonths` (`[from, to]`), `evergreen`, `autumnColor`,
+`springColor`, `fruitColor`, `fruitMonths`.
+
+### Example
+
+The IDs are shortened.
+
+```json
+{
+  "version": 1,
+  "stages": [
+    { "id": "moveIn", "label": "Zum Einzug" },
+    { "id": "target", "label": "Zielbild" }
+  ],
+  "defaultStage": "target",
+  "site": {
+    "boundary": [[0, 0], [2000, 0], [2000, 3000], [0, 3000]],
+    "streetEdge": 2,
+    "surroundings": true
+  },
+  "terrain": {
+    "zeroAltitude": 100.0,
+    "houseAltitude": 99.9,
+    "edgeAltitudes": [[0, 0, 99.2], [2000, 3000, 99.6]]
+  },
+  "objects": {
+    "room-1d84": {
+      "type": "bed",
+      "stages": ["target"],
+      "planting": { "Lavendel": 3, "Fetthenne": 2 },
+      "info": "Einmal im Jahr zurückschneiden."
+    },
+    "pieceOfFurniture-77ab": {
+      "type": { "byStage": { "moveIn": "sandbox", "target": "trampoline" } }
+    },
+    "pieceOfFurniture-90cd": {
+      "type": "plant",
+      "species": "Marille",
+      "scale": { "byStage": { "moveIn": 0.5, "target": 1 } }
+    }
+  },
+  "lights": [{ "type": "bollard", "x": 1200, "y": 2100, "stages": ["target"] }],
+  "viewpoints": [{ "name": "Terrasse", "x": 300, "y": 1500, "lookAt": [900, 700] }]
+}
+```
+
+### Checks
+
+The app rejects a file with invalid JSON, an unknown `version` or a wrong value
+type. It reports these problems, but still accepts the file:
+
+- an object ID that is not in the plan
+- an unknown stage, plant, type or surface
+- a type that does not fit the plan object, for example `bed` on furniture
+
+If the stored garden data is not readable, Garden view shows a message and opens
+as for a plan without garden data. It does not change the stored data.
+
+## From `garten.json` to garden data
+
+A one-time script converts the old file. It is not part of the app.
+
+| `garten.json` | New place |
+| --- | --- |
+| `norden`, `breite`, `laenge` | Compass in the plan |
+| `grundstueck` | `site.boundary` |
+| `gelaende` | `terrain` |
+| `haus.baukoerper` | Outline: from the walls in the plan. Height and colour: `house.roofs`, `house.facades` |
+| `haus.oeffnungen`, `haus.innenwaende` | Dropped. The plan has them. |
+| `haus.vordaecher` | `house.canopies` |
+| `haus.photovoltaik`, `haus.kamin` | `house.solarPanels`, `house.chimneys` |
+| `pflanzen` | Standard plants in the app |
+| `flaechen` | Rooms in the plan, plus `objects`. Type `mulde` becomes `terrain.hollows`. |
+| `beete` | Rooms in the plan, plus `objects` |
+| `objekte` | Furniture in the plan, plus `objects` |
+| `zaeune`, `leuchten`, `blickpunkte` | `fences`, `lights`, `viewpoints` |
+| `stufen` with `einzug`, `ziel` | `stages` with `moveIn`, `target` |
+
+The script adds plan objects that are missing: dining table, lounge, car, shaft
+cover, forecourt, entrance path and gravel strips.

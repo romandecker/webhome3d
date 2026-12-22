@@ -65,3 +65,22 @@ _Avoid_: Bird's-eye view, top-down view, plan camera
 **Visitor view**:
 The first-person, walk-through camera (engine's `ObserverCamera`).
 _Avoid_: Walk mode, first-person view, observer view, FPS view
+
+**Garden view**:
+The third view of a plan, next to 2D and 3D. A walkable, realistic scene of the
+house and its garden, with sun, seasons and stages. It uses its own renderer.
+See [ADR-0014](./docs/adr/0014-garden-view-is-a-third-view-with-garden-data-in-the-plan.md)
+and [the Garden view guide](./docs/garden-view.md).
+_Avoid_: Garden walk, walkthrough, outdoor view, Gartenrundgang
+
+**Garden data**:
+The optional JSON stored inside a plan that holds what SweetHome3D cannot
+express: stages, planting, terrain heights, fences, lights and viewpoints. It
+never repeats a position or outline that the plan already holds.
+_Avoid_: garten.json, garden file, sidecar
+
+**Stage**:
+A named state of the garden in time, for example "moving in" or "target". The
+garden data of a plan defines its own list of stages. Exactly one is shown at a
+time.
+_Avoid_: Phase, version, level

@@ -306,3 +306,6 @@ more genuine engine quirks, in the order they had to be found and fixed:
 
 PWA/offline caching, level-switcher UI, and editing UI — tracked as GitHub
 issues.
+
+Garden view, a walkable garden scene, is designed but not built yet. See the
+[Garden view guide](./docs/garden-view.md).
