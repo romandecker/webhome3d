@@ -94,6 +94,7 @@ export class PlanViewerScreen extends HTMLElement {
   #gardenEl!: HTMLElement;
   #gardenMessageEl!: HTMLElement;
   #gardenView: GardenView | null = null;
+  #barObserver: ResizeObserver | null = null;
   // Changes on each open and close, so a late import can tell it is stale.
   #gardenVisit = 0;
   #cameraButton!: HTMLButtonElement;
@@ -249,10 +250,12 @@ export class PlanViewerScreen extends HTMLElement {
         }
         .viewer__garden-view {
           position: absolute;
-          top: 32px;
+          /* The toolbar wraps on a phone. The controls of Garden view must
+             not lie below it. */
+          top: var(--bar-height, 32px);
           left: 0;
           width: 100%;
-          height: calc(100% - 32px);
+          height: calc(100% - var(--bar-height, 32px));
           overflow: hidden;
         }
         .viewer__garden-message {
@@ -260,7 +263,9 @@ export class PlanViewerScreen extends HTMLElement {
           top: 40%;
           left: 0;
           right: 0;
+          z-index: 1;
           text-align: center;
+          text-shadow: 0 0 4px #fff, 0 0 8px #fff;
           pointer-events: none;
         }
         .viewer.is-garden .viewer__garden-view {
@@ -438,10 +443,16 @@ export class PlanViewerScreen extends HTMLElement {
     // a module-level listener added once and left forever regardless of
     // mount state.
     window.addEventListener("keydown", this.#handleKeydown);
+    const bar = this.#require<HTMLElement>(".viewer__bar");
+    this.#barObserver = new ResizeObserver(() => {
+      this.#viewerEl.style.setProperty("--bar-height", `${bar.offsetHeight}px`);
+    });
+    this.#barObserver.observe(bar);
   }
 
   disconnectedCallback(): void {
     window.removeEventListener("keydown", this.#handleKeydown);
+    this.#barObserver?.disconnect();
     this.#unsubscribeUndoRedo?.();
     this.#stopMeasurementLoop();
     this.#closeGardenView();

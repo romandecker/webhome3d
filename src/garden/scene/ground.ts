@@ -8,6 +8,7 @@ import { boundsOf, centreOf, distanceToOutline, isInside, seededRandom, smoothSt
 import type { Paint } from "../roomGround.ts";
 import type { Height } from "../terrain.ts";
 import { group, M, type Kit } from "./kit.ts";
+import type { Wind } from "./perennials.ts";
 
 /** Areas paint the ground in this order, so later areas cover earlier ones. */
 export interface PaintedArea {
@@ -27,12 +28,15 @@ export interface GroundInput {
   month: number;
   /** Fewer grass blades for a phone. */
   blades: number;
+  wind: Wind;
 }
 
 export interface Ground {
   group: THREE.Group;
   /** Moves the grass blades with the camera. */
   follow(camera: THREE.Vector3): void;
+  /** Draws fewer grass blades. */
+  setBlades(count: number): void;
 }
 
 /** Margin of the detailed grid around the plot, in cm. */
@@ -48,11 +52,6 @@ const LAWN = ["#5d6236", "#5d6236", "#5d7034", "#5f7f33", "#5e8231", "#617f32",
   "#697e35", "#707d37", "#677e36", "#5d7533", "#5c6b35", "#5d6536"];
 const MEADOW = ["#746a45", "#746a45", "#6a7242", "#627f39", "#648338", "#71823c",
   "#8b8145", "#917f49", "#7d7a40", "#75723e", "#716b40", "#746a45"];
-
-/** Grass in sun looks lighter and less saturated than its own colour. */
-function daylit(color: string): THREE.Color {
-  return new THREE.Color(color).multiplyScalar(1.3).lerp(new THREE.Color("#b4b89a"), 0.08);
-}
 
 /** The street runs along this side of the plot. `out` points away from the plot. */
 export function streetFrame(boundary: Point[], side: number) {
@@ -113,8 +112,8 @@ export function buildGround(kit: Kit, input: GroundInput): Ground {
   const corner = slabs ? boundsOf(slabs) : null;
 
   const month = Math.min(12, Math.max(1, Math.round(input.month))) - 1;
-  const lawnColor = { value: daylit(LAWN[month]!) };
-  const meadowColor = { value: daylit(MEADOW[month]!) };
+  const lawnColor = { value: new THREE.Color(LAWN[month]!) };
+  const meadowColor = { value: new THREE.Color(MEADOW[month]!) };
   const shared = {
     uHeight: { value: heightTexture },
     uMask0: { value: masks[0] },
@@ -143,9 +142,15 @@ export function buildGround(kit: Kit, input: GroundInput): Ground {
   result.add(new THREE.Mesh(surroundingLand(boundary, height, field, input.hills), material));
   if (street) result.add(...streetBands(kit, street, height));
 
-  const blades = grassBlades(kit, shared, input.blades);
+  const blades = grassBlades(kit, shared, input.blades, input.wind);
   result.add(blades.mesh);
-  return { group: result, follow: (camera) => blades.camera.value.copy(camera) };
+  return {
+    group: result,
+    follow: (camera) => blades.camera.value.copy(camera),
+    setBlades: (count) => {
+      blades.geometry.instanceCount = Math.min(count, input.blades);
+    },
+  };
 }
 
 /** One channel of a mask for each surface, and a colour layer for other floors. */
@@ -199,7 +204,7 @@ function paintMasks(
 type Shared = Record<string, { value: unknown }>;
 
 function groundMaterial(kit: Kit, shared: Shared): THREE.Material {
-  const material = kit.own(new THREE.MeshLambertMaterial());
+  const material = kit.own(new THREE.MeshStandardMaterial({ roughness: 1 }));
   const { textures } = kit;
   const uniforms = {
     ...shared,
@@ -344,7 +349,7 @@ function streetBands(kit: Kit, street: ReturnType<typeof streetFrame>, height: H
 }
 
 /** A carpet of single blades around the camera, on the lawn only. */
-function grassBlades(kit: Kit, shared: Shared, count: number) {
+function grassBlades(kit: Kit, shared: Shared, count: number, wind: Wind) {
   const radius = BLADE_RADIUS;
   const geometry = kit.own(new THREE.InstancedBufferGeometry());
   geometry.setAttribute("position",
@@ -362,7 +367,7 @@ function grassBlades(kit: Kit, shared: Shared, count: number) {
   const camera = { value: new THREE.Vector3() };
   const material = kit.own(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }));
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared, { uCamera: camera });
+    Object.assign(shader.uniforms, shared, { uCamera: camera, uTime: wind });
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -371,7 +376,8 @@ function grassBlades(kit: Kit, shared: Shared, count: number) {
         varying vec3 vColor2;
         uniform sampler2D uHeight, uMask0, uMask1, uMask2, uTint;
         uniform vec4 uField;
-        uniform vec3 uCamera, uLawn;`,
+        uniform vec3 uCamera, uLawn;
+        uniform float uTime;`,
       )
       .replace(
         "#include <begin_vertex>",
@@ -388,10 +394,11 @@ function grassBlades(kit: Kit, shared: Shared, count: number) {
         float turn = aBlade.w * 6.283;
         vec2 across = vec2(cos(turn), sin(turn));
         vec2 lean = vec2(cos(turn * 7.0), sin(turn * 5.0)) * (0.25 + 0.5 * aBlade.z);
+        float sway = sin(uTime * 1.6 + b.x * 0.7 + b.y * 0.5) * 0.12 + sin(uTime * 3.1 + b.x * 2.1) * 0.05;
         vec3 transformed = vec3(
-          b.x + across.x * position.x * wide + lean.x * tall * position.y * position.y,
+          b.x + across.x * position.x * wide + (lean.x + sway) * tall * position.y * position.y,
           ground.r + tall * position.y - 0.004,
-          b.y + across.y * position.x * wide + lean.y * tall * position.y * position.y);
+          b.y + across.y * position.x * wide + (lean.y + sway * 0.6) * tall * position.y * position.y);
         vColor2 = uLawn * mix(0.6, 1.3, position.y) * mix(0.86, 1.14, aBlade.z);
         vColor2 = mix(vColor2, vColor2 * vec3(1.25, 1.1, 0.7), step(0.88, aBlade.w) * 0.45);`,
       );
@@ -406,5 +413,5 @@ function grassBlades(kit: Kit, shared: Shared, count: number) {
   material.customProgramCacheKey = () => "garden-blades";
   const blades = new THREE.Mesh(geometry, material);
   blades.frustumCulled = false;
-  return { mesh: blades, camera };
+  return { mesh: blades, camera, geometry };
 }

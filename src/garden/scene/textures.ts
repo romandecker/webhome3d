@@ -112,11 +112,11 @@ function lawnTexture(): THREE.Texture {
 
 /** Wood chips on dark soil. */
 function mulchTexture(): THREE.Texture {
-  const colors = ["#6b4a33", "#7d5a3e", "#553a29", "#8a6a4c", "#4a3326", "#96785a"];
-  return strokes(512, "#35271e", 3200, 5, (context, random) => {
+  const colors = ["#4f382b", "#5c4434", "#3f2c22", "#66503f", "#372720", "#705a47"];
+  return strokes(512, "#2a1f19", 7000, 5, (context, random) => {
     context.rotate(random() * Math.PI);
-    const length = 9 + 20 * random();
-    const width = 4 + 8 * random();
+    const length = 6 + 13 * random();
+    const width = 2.5 + 5 * random();
     context.fillStyle = "rgba(0,0,0,0.45)";
     context.fillRect(-length / 2 + 2, -width / 2 + 2, length, width);
     context.fillStyle = colors[Math.floor(random() * colors.length)]!;

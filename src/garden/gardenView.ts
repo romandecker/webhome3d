@@ -6,14 +6,25 @@ import * as THREE from "three";
 import type { Home } from "sweethome3dts/SweetHome3D";
 import type { Stage, Viewpoint } from "./gardenData.ts";
 import { readGardenData } from "./gardenProperty.ts";
-import { boundsOf, isInside } from "./geometry.ts";
+import { boundsOf, isInside, seededRandom } from "./geometry.ts";
 import { buildHouse, type House, type HouseSelection, type Part } from "./houseBuilder.ts";
+import { createMotion, type MotionWorld } from "./motion.ts";
+import { stepMower, type Mower } from "./mower.ts";
 import { readPlanModel, type PlanModel } from "./planModel.ts";
-import { buildGarden, type GardenScene } from "./scene/gardenScene.ts";
+import { plantsOf } from "./plants.ts";
+import { createQualityGovernor, type Quality } from "./quality.ts";
+import { createDaylight, type Daylight } from "./scene/daylight.ts";
+import { buildGarden, castShadows, type GardenScene } from "./scene/gardenScene.ts";
 import { Kit, M } from "./scene/kit.ts";
 import { mergeByLook, type Merged } from "./scene/merge.ts";
+import { buildMower } from "./scene/mower.ts";
 import { TreeModels } from "./scene/trees.ts";
 import { disposeTextures, loadTextures, type Textures } from "./scene/textures.ts";
+import { stageWorld, type StageWorld } from "./stageWorld.ts";
+import { utcOffsetHours } from "./sun.ts";
+import { hitThing, placeLabels, type Thing } from "./things.ts";
+import { mapFrame, paintMap } from "./ui/map.ts";
+import { createOverlay } from "./ui/overlay.ts";
 import { BUILDING_WALL_HEIGHT, createSite, MARKING_WALL_HEIGHT, standsOnGround, stageSite, type Site, type StageSite } from "./site.ts";
 import {
   EYE_HEIGHT_CM,
@@ -21,15 +32,21 @@ import {
   look,
   startPose,
   viewpointPose,
-  walk,
   type Pose,
 } from "./walkCamera.ts";
 import { attachWalkControls } from "./walkControls.ts";
 
 export interface GardenViewStats {
   loadTimeMs: number;
+  /** Of a frame without a new shadow map. */
   triangles: number;
   drawCalls: number;
+  /** Of the last frame that also drew the shadow map. 0 before that. */
+  shadowTriangles: number;
+  shadowDrawCalls: number;
+  /** Quality after the automatic steps down. */
+  pixelRatio: number;
+  grassBlades: number;
   failures: number;
   /** Extent of the house as the plan has it: x, height, y. */
   min: [number, number, number];
@@ -51,29 +68,50 @@ export interface GardenView {
   getMonth(): number;
   /** Shows the plants and the ground of a month, 1 to 12. */
   setMonth(month: number): void;
+  /** Local clock time in hours, 5 to 23. */
+  getHour(): number;
+  setHour(hour: number): void;
   getViewpoints(): Viewpoint[];
   goToViewpoint(index: number): void;
   getPose(): Pose;
   setPose(pose: Pose): void;
+  /** Height of the camera above the floor of the house, in cm. */
+  getEyeHeight(): number;
+  /** Where the robot mower is, or null. */
+  getMower(): { x: number; y: number } | null;
   /** Frees the WebGL context and all GPU memory. */
   dispose(): void;
 }
 
 /** Furniture that is flatter than this marks a place in the plan. In cm. */
 const MARKING_PIECE_HEIGHT = 2;
-/** Direction of the fixed daylight: degrees from north, and above the horizon. */
-const SUN_AZIMUTH = 215;
-const SUN_ELEVATION = 50;
+/** The time at start, as in the original viewer. */
+const START_HOUR = 16.5;
+const CHILD_EYE_HEIGHT_CM = 100;
+/** A month from the slider waits this long, so that a drag stays smooth. */
+const MONTH_DELAY_MS = 160;
+/** Names show up to this distance, in cm. */
+const NAME_REACH = 2600;
+const NAME_REACH_FLIGHT = 6000;
 
 export function openGardenView(container: HTMLElement, home: Home): GardenView {
   const startTime = performance.now();
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   const coarse = window.matchMedia("(pointer: coarse)").matches;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, coarse ? 1.6 : 2));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.7;
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  const quality: Quality = {
+    pixelRatio: Math.min(window.devicePixelRatio, coarse ? 1.6 : 2),
+    blades: coarse ? 26_000 : 70_000,
+  };
+  renderer.setPixelRatio(quality.pixelRatio);
+  const measure = createQualityGovernor(quality);
   const canvas = renderer.domElement;
-  canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
+  canvas.tabIndex = 0;
+  canvas.setAttribute(
+    "aria-label",
+    "Garden view. Click to capture the mouse, walk with W A S D, press Esc to stop.",
+  );
+  canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none;outline:0;cursor:grab";
   container.appendChild(canvas);
 
   const read = readGardenData(home);
@@ -86,46 +124,225 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
   if (read?.ok && read.warnings.length > 0) console.warn("Garden view: garden data", read.warnings);
   const plan = readPlanModel(home);
   const site = createSite(plan, data);
+  const plants = plantsOf(data);
   const stages = data?.stages ?? [];
+  const viewpoints = data?.viewpoints ?? [];
   const wanted = stages.find((stage) => stage.id === data?.defaultStage) ?? stages[0];
   let stageId = wanted?.id ?? "";
   let month = new Date().getMonth() + 1;
+  let hour = START_HOUR;
+  let child = false;
   const stageSites = new Map<string, StageSite>();
   const siteOf = (id: string): StageSite => {
     let found = stageSites.get(id);
     if (!found) stageSites.set(id, (found = stageSite(site, id)));
     return found;
   };
+  const worlds = new Map<string, StageWorld>();
+  const worldOf = (id: string): StageWorld => {
+    let found = worlds.get(id);
+    if (!found) worlds.set(id, (found = stageWorld(site, siteOf(id))));
+    return found;
+  };
 
   const scene = new THREE.Scene();
-  const sky = skyTexture();
-  scene.background = sky;
-  scene.fog = new THREE.Fog(0xbccddd, 120, 900);
-  scene.add(new THREE.HemisphereLight(0xe6eefc, 0xb0aea4, 2.9));
-  const sun = new THREE.DirectionalLight(0xfff1dc, 3.4);
-  const azimuth = THREE.MathUtils.degToRad(SUN_AZIMUTH) + plan.northDirection;
-  const elevation = THREE.MathUtils.degToRad(SUN_ELEVATION);
-  sun.position.set(
-    Math.sin(azimuth) * Math.cos(elevation),
-    Math.sin(elevation),
-    -Math.cos(azimuth) * Math.cos(elevation),
-  );
-  scene.add(sun);
-
-  const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 2500);
+  const camera = new THREE.PerspectiveCamera(65, 1, 0.06, 4000);
   camera.rotation.order = "YXZ";
 
-  let pose: Pose = { x: 0, z: 0, yaw: 0, pitch: 0 };
   const area = boundsOf(site.boundary);
+  const motion = createMotion();
+  const motionWorld: MotionWorld = {
+    move: (from, to) => {
+      const [x, z] = worldOf(stageId).obstacles.move(from, to);
+      const limited = limitTo(area, { x: from[0], z: from[1], yaw: 0, pitch: 0 }, { x, z, yaw: 0, pitch: 0 });
+      return [limited.x, limited.z];
+    },
+    groundAt: (x, y) => siteOf(stageId).groundAt(x, y),
+    get eyeHeight() {
+      return child ? CHILD_EYE_HEIGHT_CM : EYE_HEIGHT_CM;
+    },
+  };
+
   let stats: GardenViewStats | null = null;
+  let loaded = false;
   let dirty = true;
   const invalidate = (): void => {
     dirty = true;
   };
 
+  let textures: Textures | null = null;
+  let kit: Kit | null = null;
+  let daylight: Daylight | null = null;
+  const treeModels = new TreeModels();
+  let house: House | null = null;
+  let garden: GardenScene | null = null;
+  let arranged: Merged | null = null;
+  const wind = { value: 0 };
+  let mower: { body: THREE.Group; state: Mower; stage: string } | null = null;
+  const mowerRandom = seededRandom(5);
+
+  // ---------- Controls on screen ----------
+  const frame = mapFrame(site);
+  let monthTimer: ReturnType<typeof setTimeout> | undefined;
+  let busyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const teleport = (pose: Pose): void => {
+    // A jump must not end inside a wall or an object.
+    if (pose.height === undefined) {
+      const [x, z] = worldOf(stageId).obstacles.nearestFree(pose.x, pose.z);
+      pose = { ...pose, x, z };
+    }
+    motion.teleport(pose, motionWorld);
+    invalidate();
+  };
+  const goToViewpoint = (index: number): void => {
+    const view = viewpoints[index];
+    if (!view) return;
+    teleport(viewpointPose(view));
+    overlay.hideInfo();
+    overlay.setTip(
+      view.height === undefined ? "" : `${coarse ? "Tap" : "Click"} a place in the garden to land there`,
+    );
+  };
+
+  /** Shows a stage or a month after the screen had a chance to say so. */
+  const rebuildSoon = (delay: number): void => {
+    clearTimeout(busyTimer);
+    overlay.setBusy(true);
+    busyTimer = setTimeout(() => {
+      rebuild();
+      overlay.setBusy(false);
+    }, delay);
+  };
+  const showStage = (id: string): boolean => {
+    if (id === stageId || !stages.some((stage) => stage.id === id)) return false;
+    stageId = id;
+    overlay.hideInfo();
+    overlay.show({ stage: stageId, month, hour });
+    return true;
+  };
+  const showMonth = (next: number): boolean => {
+    const valid = Math.min(12, Math.max(1, Math.round(next)));
+    if (valid === month) return false;
+    month = valid;
+    overlay.show({ stage: stageId, month, hour });
+    return true;
+  };
+
+  const overlay = createOverlay(
+    container,
+    { stages, viewpoints, touch: coarse },
+    {
+      stage(id) {
+        if (showStage(id)) rebuildSoon(30);
+      },
+      month(next) {
+        clearTimeout(monthTimer);
+        monthTimer = setTimeout(() => {
+          if (showMonth(next)) rebuildSoon(30);
+        }, MONTH_DELAY_MS);
+      },
+      hour(next) {
+        hour = next;
+        setTime();
+      },
+      viewpoint: goToViewpoint,
+      names: invalidate,
+      child(next) {
+        child = next;
+        invalidate();
+      },
+      map(u, v) {
+        const pose = motion.pose();
+        const { height: _, ...grounded } = pose;
+        teleport({
+          ...grounded,
+          x: frame.x + u * frame.width,
+          z: frame.y + v * frame.height,
+          pitch: pose.pitch < -0.4 ? -0.08 : pose.pitch,
+        });
+        overlay.setTip("");
+      },
+    },
+  );
+  overlay.show({ stage: stageId, month, hour });
+
+  // ---------- Time and light ----------
+  const compass = home.getCompass();
+  const setTime = (): void => {
+    if (!daylight) return;
+    const longitude = compass.getLongitude();
+    daylight.setTime({
+      month,
+      hour,
+      latitude: compass.getLatitude(),
+      longitude,
+      northDirection: plan.northDirection,
+      utcOffset: utcOffsetHours(compass.getTimeZone(), month, new Date().getFullYear(), longitude),
+    });
+    garden?.setNight(daylight.night());
+    invalidate();
+  };
+
+  // ---------- Tap and click ----------
+  const raycaster = new THREE.Raycaster();
+  const tap = (clientX: number, clientY: number, onlyInfo: boolean): void => {
+    if (!loaded) return;
+    const rect = canvas.getBoundingClientRect();
+    raycaster.setFromCamera(
+      new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        1 - ((clientY - rect.top) / rect.height) * 2,
+      ),
+      camera,
+    );
+    const { origin, direction } = raycaster.ray;
+    const world = worldOf(stageId);
+    const flying = motion.pose().height !== undefined;
+    const hit = hitThing(
+      world.things,
+      { origin: [origin.x / M, origin.y / M, origin.z / M], direction: [direction.x, direction.y, direction.z] },
+      { groundAt: motionWorld.groundAt, blocks: (x, y) => !flying && world.blocks(x, y) },
+    );
+    if (hit.thing) overlay.showInfo(hit.thing.name, hit.thing.info);
+    else overlay.hideInfo();
+    if (!hit.ground) return;
+    if (flying) {
+      const [x, y] = world.obstacles.nearestFree(...hit.ground);
+      motion.land(x, y, motionWorld);
+      overlay.setTip("");
+    } else if (!onlyInfo && !hit.thing?.outline) motion.walkTo(...hit.ground);
+    invalidate();
+  };
+
+  const controls = attachWalkControls(canvas, overlay.joystick, {
+    look(dx, dy) {
+      motion.turn((pose) => look(pose, dx, dy));
+      invalidate();
+    },
+    tap: (x, y) => tap(x, y, false),
+    inspect() {
+      const rect = canvas.getBoundingClientRect();
+      tap(rect.left + rect.width / 2, rect.top + rect.height / 2, true);
+    },
+    viewpoint: goToViewpoint,
+    toggleNames: () => overlay.toggleNames(),
+    jump: () => motion.jump(),
+    zoom(direction) {
+      motion.zoom(direction);
+      invalidate();
+    },
+    close: () => overlay.hideInfo(),
+    captured: (captured) => overlay.setCaptured(captured),
+    stick: (state) => overlay.setStick(state),
+    changed: invalidate,
+    used: () => overlay.used(),
+  });
+
   const resize = (): void => {
     const { clientWidth, clientHeight } = container;
     if (clientWidth === 0 || clientHeight === 0) return;
+    renderer.setPixelRatio(quality.pixelRatio);
     renderer.setSize(clientWidth, clientHeight, false);
     camera.aspect = clientWidth / clientHeight;
     camera.fov = fieldOfView(camera.aspect);
@@ -136,25 +353,9 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
   resizeObserver.observe(container);
   resize();
 
-  const controls = attachWalkControls(
-    canvas,
-    (dx, dy) => {
-      pose = look(pose, dx, dy);
-      invalidate();
-    },
-    invalidate,
-  );
-
-  let textures: Textures | null = null;
-  let kit: Kit | null = null;
-  const treeModels = new TreeModels();
-  let house: House | null = null;
-  let garden: GardenScene | null = null;
-  let arranged: Merged | null = null;
-
   /** Builds everything that depends on the stage or the month. */
   const rebuild = (): void => {
-    if (!textures || !house) return;
+    if (!textures || !house || !daylight) return;
     if (garden) {
       scene.remove(garden.group);
       garden.dispose();
@@ -163,69 +364,179 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
       scene.remove(arranged.group);
       arranged.dispose();
     }
+    if (mower) scene.remove(mower.body);
     kit?.dispose();
     kit = new Kit(textures);
     const current = siteOf(stageId);
-    garden = buildGarden(kit, treeModels, site, current, { month, blades: coarse ? 18_000 : 45_000 });
+    const world = worldOf(stageId);
+    garden = buildGarden(kit, treeModels, site, current, { month, blades: quality.blades, wind });
     scene.add(garden.group);
     arranged = mergeByLook(arrange(plan, current, house));
+    castShadows(arranged.group);
     scene.add(arranged.group);
-    invalidate();
+    daylight.setLamps(garden.lamps);
+    const start = world.mowerStart;
+    mower = start
+      ? {
+          body: buildMower(kit),
+          // It goes on from its place, unless the stage changed.
+          state: mower?.stage === stageId ? mower.state : { x: start[0], y: start[1], heading: 2.6 },
+          stage: stageId,
+        }
+      : null;
+    if (mower) {
+      placeMower();
+      scene.add(mower.body);
+    }
+    const drawing = document.createElement("canvas");
+    paintMap(drawing, site, current, plants, frame);
+    overlay.setMap(drawing);
+    setTime();
   };
 
-  let lastTime = performance.now();
-  renderer.setAnimationLoop((time) => {
-    const seconds = Math.min(0.1, Math.max(0, (time - lastTime) / 1000));
+  const placeMower = (): void => {
+    if (!mower) return;
+    const { x, y, heading } = mower.state;
+    mower.body.position.set(x * M, siteOf(stageId).groundAt(x, y) * M, y * M);
+    mower.body.rotation.y = heading;
+  };
+
+  // ---------- Frames ----------
+  const projected = new THREE.Vector3();
+  const showNames = (): void => {
+    if (!overlay.namesShown()) return;
+    const pose = motion.pose();
+    const { clientWidth, clientHeight } = canvas;
+    const onScreen = worldOf(stageId).things.flatMap((thing: Thing) => {
+      if (!thing.label) return [];
+      projected.set(thing.at[0] * M, thing.height * M, thing.at[1] * M).project(camera);
+      if (projected.z > 1 || Math.abs(projected.x) > 0.95 || Math.abs(projected.y) > 0.85) return [];
+      return [
+        {
+          name: thing.name,
+          x: ((projected.x + 1) / 2) * clientWidth,
+          y: ((1 - projected.y) / 2) * clientHeight,
+          distance: Math.hypot(thing.at[0] - pose.x, thing.at[1] - pose.z),
+        },
+      ];
+    });
+    overlay.setLabels(placeLabels(onScreen, pose.height === undefined ? NAME_REACH : NAME_REACH_FLIGHT));
+  };
+
+  const draw = (): void => {
+    if (!garden || !daylight || !stats) return;
+    const pose = motion.pose();
+    camera.position.set(pose.x * M, motion.eye() * M, pose.z * M);
+    camera.rotation.set(pose.pitch, pose.yaw, 0);
+    garden.ground.follow(camera.position);
+    daylight.follow(camera.position);
+    const withShadows = renderer.shadowMap.needsUpdate;
+    renderer.render(scene, camera);
+    const { calls, triangles } = renderer.info.render;
+    if (withShadows) {
+      stats.shadowDrawCalls = calls;
+      stats.shadowTriangles = triangles;
+      // Draw once more, to know the cost of a usual frame.
+      dirty = true;
+    } else {
+      stats.drawCalls = calls;
+      stats.triangles = triangles;
+    }
+    stats.pixelRatio = quality.pixelRatio;
+    stats.grassBlades = quality.blades;
+    showNames();
+    overlay.setPosition((pose.x - frame.x) / frame.width, (pose.z - frame.y) / frame.height, pose.yaw);
+  };
+
+  let lastTime: number | null = null;
+  const tick = (time: number): void => {
+    const elapsed = lastTime === null ? 0 : Math.max(0, (time - lastTime) / 1000);
     lastTime = time;
-    const input = controls.input();
-    if (input.forward !== 0 || input.strafe !== 0) {
-      pose = limitTo(area, pose, walk(pose, input, seconds));
+    if (!loaded) return;
+    const seconds = Math.min(0.1, elapsed);
+    const pixelRatio = quality.pixelRatio;
+    const blades = quality.blades;
+    // Without ambient motion, a frame comes only after a change. Its time says nothing.
+    const calm = still.matches || quality.still === true;
+    if (!calm) measure(elapsed);
+    if (quality.pixelRatio !== pixelRatio) resize();
+    if (quality.blades !== blades) garden?.ground.setBlades(quality.blades);
+
+    if (motion.step(seconds, controls.input(), motionWorld)) dirty = true;
+    if (!calm) {
+      wind.value += seconds;
+      if (mower) {
+        mower.state = stepMower(mower.state, seconds, worldOf(stageId).isLawn, mowerRandom);
+        placeMower();
+      }
       dirty = true;
     }
     // Draw only on change, to save the battery of a phone.
-    if (!dirty || !stats || !garden) return;
+    if (!dirty) return;
     dirty = false;
-    const height = pose.height ?? siteOf(stageId).groundAt(pose.x, pose.z) + EYE_HEIGHT_CM;
-    camera.position.set(pose.x * M, height * M, pose.z * M);
-    camera.rotation.set(pose.pitch, pose.yaw, 0);
-    garden.ground.follow(camera.position);
-    renderer.render(scene, camera);
-    stats.drawCalls = renderer.info.render.calls;
-    stats.triangles = renderer.info.render.triangles;
-  });
+    draw();
+  };
+  const run = (): void => {
+    lastTime = null;
+    renderer.setAnimationLoop(document.hidden ? null : tick);
+    invalidate();
+  };
 
   const abort = new AbortController();
+  document.addEventListener("visibilitychange", run, { signal: abort.signal });
+  still.addEventListener("change", invalidate, { signal: abort.signal });
+  run();
+
   const load = async (): Promise<void> => {
-    const loaded = await loadTextures(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
-    if (abort.signal.aborted) return disposeTextures(loaded);
-    textures = loaded;
+    const loadedTextures = await loadTextures(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+    if (abort.signal.aborted) return disposeTextures(loadedTextures);
+    textures = loadedTextures;
     const selection = selectHouse(plan, site, (stages.length > 0 ? stages.map((s) => s.id) : [stageId]).map(siteOf), home);
-    const built = await buildHouse(home, selection, loaded.plaster, abort.signal, invalidate);
+    const built = await buildHouse(home, selection, textures.plaster, abort.signal, invalidate);
     if (!built) return;
     if (abort.signal.aborted) return built.dispose();
     house = built;
+    castShadows(house.fixed.group);
     scene.add(house.fixed.group);
 
-    const first = data?.viewpoints?.[0];
-    if (first) pose = viewpointPose(first);
-    else {
-      const near = site.buildings.length > 0 ? site.buildings.flat() : site.boundary;
-      const bounds = boundsOf(near);
-      pose = startPose({ minX: bounds.minX, maxX: bounds.maxX, maxZ: bounds.maxY }, camera.aspect);
-    }
+    const roomLights = coarse ? 4 : 6;
+    daylight = createDaylight(renderer, scene, {
+      centre: new THREE.Vector3(((area.minX + area.maxX) / 2) * M, 0, ((area.minY + area.maxY) / 2) * M),
+      radius: (Math.hypot(area.maxX - area.minX, area.maxY - area.minY) / 2) * M + 2,
+      shadowMapSize: coarse ? 2048 : 4096,
+      lamps: coarse ? 5 : 8,
+      environmentSize: coarse ? 128 : 256,
+      rooms: worldOf(stageId)
+        .rooms.slice(0, roomLights)
+        .map(([x, y]) => new THREE.Vector3(x * M, 2.3, y * M)),
+    });
+
     // Measure before the parts move down to the ground, so that the numbers
     // match the plan.
     const bounds = houseBounds(house);
     rebuild();
 
+    const first = viewpoints[0];
+    if (first) goToViewpoint(0);
+    else {
+      const near = site.buildings.length > 0 ? site.buildings.flat() : site.boundary;
+      const box = boundsOf(near);
+      teleport(startPose({ minX: box.minX, maxX: box.maxX, maxZ: box.maxY }, camera.aspect));
+    }
+
     stats = {
       loadTimeMs: Math.round(performance.now() - startTime),
       triangles: 0,
       drawCalls: 0,
+      shadowTriangles: 0,
+      shadowDrawCalls: 0,
+      pixelRatio: quality.pixelRatio,
+      grassBlades: quality.blades,
       failures: house.failures,
       min: bounds.min.toArray(),
       max: bounds.max.toArray(),
     };
+    loaded = true;
     invalidate();
   };
   const ready = load();
@@ -237,41 +548,42 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
     getStages: () => stages.map((stage) => ({ ...stage })),
     getStage: () => stageId,
     setStage(id) {
-      if (id === stageId || !stages.some((stage) => stage.id === id)) return;
-      stageId = id;
-      rebuild();
+      if (showStage(id)) rebuild();
     },
     getMonth: () => month,
     setMonth(next) {
-      const valid = Math.min(12, Math.max(1, Math.round(next)));
-      if (valid === month) return;
-      month = valid;
-      rebuild();
+      if (showMonth(next)) rebuild();
     },
-    getViewpoints: () => [...(data?.viewpoints ?? [])],
-    goToViewpoint(index) {
-      const view = data?.viewpoints?.[index];
-      if (!view) return;
-      pose = viewpointPose(view);
-      invalidate();
+    getHour: () => hour,
+    setHour(next) {
+      hour = Math.min(23, Math.max(5, next));
+      overlay.show({ stage: stageId, month, hour });
+      setTime();
     },
-    getPose: () => ({ ...pose }),
+    getViewpoints: () => [...viewpoints],
+    goToViewpoint,
+    getPose: () => motion.pose(),
     setPose(next) {
-      pose = { ...next };
+      motion.teleport(next, motionWorld);
       invalidate();
     },
+    getEyeHeight: () => motion.eye(),
+    getMower: () => (mower ? { x: mower.state.x, y: mower.state.y } : null),
     dispose() {
       abort.abort();
+      clearTimeout(monthTimer);
+      clearTimeout(busyTimer);
       renderer.setAnimationLoop(null);
       resizeObserver.disconnect();
       controls.dispose();
+      overlay.dispose();
       garden?.dispose();
       arranged?.dispose();
       house?.dispose();
+      daylight?.dispose();
       kit?.dispose();
       treeModels.dispose();
       if (textures) disposeTextures(textures);
-      sky.dispose();
       renderer.dispose();
       // Browsers limit the number of live contexts. Do not wait for the GC.
       renderer.forceContextLoss();
@@ -288,23 +600,6 @@ function limitTo(area: ReturnType<typeof boundsOf>, from: Pose, to: Pose): Pose 
   const clamp = (value: number, before: number, low: number, high: number): number =>
     Math.min(Math.max(value, Math.min(before, low - WALK_MARGIN)), Math.max(before, high + WALK_MARGIN));
   return { ...to, x: clamp(to.x, from.x, area.minX, area.maxX), z: clamp(to.z, from.z, area.minY, area.maxY) };
-}
-
-/** A pale gradient. The real sky comes later. */
-function skyTexture(): THREE.Texture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 2;
-  canvas.height = 256;
-  const context = canvas.getContext("2d")!;
-  const gradient = context.createLinearGradient(0, 0, 0, canvas.height);
-  gradient.addColorStop(0, "#8fbbe6");
-  gradient.addColorStop(0.55, "#d6e6f2");
-  gradient.addColorStop(1, "#dfe6ea");
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
 }
 
 /**

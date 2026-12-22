@@ -69,7 +69,7 @@ export function buildFence(kit: Kit, fence: Fence, ground: Height): THREE.Group 
   net.setIndex(indices);
   net.computeVertexNormals();
   const texture = kit.own(meshTexture());
-  const material = new THREE.MeshLambertMaterial({
+  const material = new THREE.MeshStandardMaterial({
     map: texture,
     transparent: true,
     side: THREE.DoubleSide,
@@ -98,9 +98,17 @@ function buildGate(kit: Kit, from: Point, to: Point, height: number, ground: Hei
   return leaf;
 }
 
-/** The lamp without its light. `ceiling` is the height in cm above a lamp in a roof. */
-export function buildLamp(kit: Kit, light: Light, ground: number, ceiling: number): THREE.Group {
-  const glass = kit.material("#fff3da");
+/**
+ * The body of a lamp, with `glass` as the part that glows. `ceiling` is the
+ * height in cm above a lamp in a roof. Also returns where its light comes from.
+ */
+export function buildLamp(
+  kit: Kit,
+  light: Light,
+  ground: number,
+  ceiling: number,
+  glass: THREE.Material,
+): { body: THREE.Group; lamp: { position: THREE.Vector3; power: number } } {
   const dark = kit.material("#2f3438");
   const floor = ground * M;
   const result = group();
@@ -120,5 +128,10 @@ export function buildLamp(kit: Kit, light: Light, ground: number, ceiling: numbe
     result.add(body, cylinder(0.04, 0.04, 0.01, glass, 0, floor + 0.19, 0.03));
   }
   result.position.set(light.x * M, 0, light.y * M);
-  return result;
+  const [height, power] =
+    light.type === "spot" ? [ceiling * M - 0.2, 5]
+    : light.type === "wall" ? [1.75, 4]
+    : light.type === "bollard" ? [floor + 0.55, 2.2]
+    : [floor + 0.35, 5];
+  return { body: result, lamp: { position: new THREE.Vector3(light.x * M, height, light.y * M), power } };
 }

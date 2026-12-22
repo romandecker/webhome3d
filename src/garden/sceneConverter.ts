@@ -15,6 +15,8 @@ export interface ConvertOptions {
   opaque?: boolean;
 }
 
+/** Matt, as most surfaces of a house. */
+const ROUGHNESS = 0.85;
 /** All triangles that share one material. */
 interface Batch {
   material: THREE.Material;
@@ -171,7 +173,7 @@ export class SceneConverter {
         alphaTest: texture ? (seeThroughImage || opacity < 1 ? 0.02 : 0.5) : 0,
       };
       const material = lit
-        ? new THREE.MeshLambertMaterial(parameters)
+        ? new THREE.MeshStandardMaterial({ ...parameters, roughness: ROUGHNESS })
         : new THREE.MeshBasicMaterial(parameters);
       batch = { material, positions: [], normals: [], uvs: [] };
       this.#batches.set(key, batch);

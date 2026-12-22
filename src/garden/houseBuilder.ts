@@ -168,10 +168,12 @@ export async function buildHouse(
 /** Outdoor light shows on glass, so a window looks dark from outside. */
 function darkenGlass(group: THREE.Group): void {
   for (const child of group.children) {
-    const material = (child as THREE.Mesh).material as THREE.MeshLambertMaterial;
+    const material = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
     if (material.opacity >= 1 || material.map) continue;
-    material.color.set("#27353d");
-    material.opacity = 0.55;
+    material.color.set("#1c2529");
+    material.opacity = 0.5;
+    material.roughness = 0.04;
+    material.metalness = 0.3;
   }
 }
 
@@ -189,7 +191,7 @@ function disposeMeshes(group: THREE.Group): void {
   for (const child of group.children) {
     const mesh = child as THREE.Mesh;
     mesh.geometry.dispose();
-    const material = mesh.material as THREE.MeshLambertMaterial;
+    const material = mesh.material as THREE.MeshStandardMaterial;
     material.map?.dispose();
     material.dispose();
   }
@@ -199,7 +201,7 @@ function disposeMeshes(group: THREE.Group): void {
 function addPlaster(group: THREE.Group, plaster: THREE.Texture, colors: Set<string>): void {
   for (const child of group.children) {
     const mesh = child as THREE.Mesh;
-    const material = mesh.material as THREE.MeshLambertMaterial;
+    const material = mesh.material as THREE.MeshStandardMaterial;
     if (material.map || !colors.has(`#${material.color.getHexString()}`)) continue;
     const position = mesh.geometry.getAttribute("position");
     const normal = mesh.geometry.getAttribute("normal");

@@ -11,6 +11,9 @@ export interface MaterialOptions {
   side?: THREE.Side;
   opacity?: number;
   emissive?: THREE.ColorRepresentation;
+  /** How matt the surface is, 0 to 1. */
+  roughness?: number;
+  metalness?: number;
 }
 
 /** Shares materials, so that equal parts merge into one draw call. */
@@ -23,13 +26,14 @@ export class Kit {
     this.textures = textures;
   }
 
-  material(color: THREE.ColorRepresentation, options: MaterialOptions = {}): THREE.MeshLambertMaterial {
-    const { map = null, side = THREE.FrontSide, opacity = 1, emissive = 0 } = options;
+  material(color: THREE.ColorRepresentation, options: MaterialOptions = {}): THREE.MeshStandardMaterial {
+    const { map = null, side = THREE.FrontSide, opacity = 1, emissive = 0, roughness = 0.85, metalness = 0 } = options;
     const hex = new THREE.Color(color).getHexString();
-    const key = [hex, map?.uuid, side, opacity, new THREE.Color(emissive).getHex()].join("|");
-    let material = this.#materials.get(key) as THREE.MeshLambertMaterial | undefined;
+    const glow = new THREE.Color(emissive).getHex();
+    const key = [hex, map?.uuid, side, opacity, glow, roughness, metalness].join("|");
+    let material = this.#materials.get(key) as THREE.MeshStandardMaterial | undefined;
     if (!material) {
-      material = new THREE.MeshLambertMaterial({
+      material = new THREE.MeshStandardMaterial({
         color,
         map,
         side,
@@ -37,6 +41,8 @@ export class Kit {
         transparent: opacity < 1,
         depthWrite: opacity >= 1,
         emissive,
+        roughness,
+        metalness,
       });
       this.#materials.set(key, material);
     }

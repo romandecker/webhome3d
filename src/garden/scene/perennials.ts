@@ -152,35 +152,35 @@ export function perennialGeometry(name: string, plant: FullPlant, month: number)
   const between = (from: number, to: number): number => from + (to - from) * random();
 
   if (plant.form === "spike") {
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 70; i++) {
       const a = turn();
       const r = spread * 0.35 * Math.sqrt(random());
       builder.leaf(Math.cos(a) * r, 0, Math.sin(a) * r, a + between(-0.5, 0.5), height * between(0.35, 0.7),
-        0.018 + 0.024 * random(), between(0.1, 0.85), 0.5, dark, light, 2, "oval");
+        0.012 + 0.02 * random(), between(0.1, 0.85), 0.5, dark, light, 2, "oval");
     }
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 30; i++) {
       const a = turn();
       const r = spread * 0.4 * random();
       const length = height * between(0.75, 1);
       const tilt = between(0.05, 0.42);
-      const [x, y, z] = builder.leaf(Math.cos(a) * r, 0, Math.sin(a) * r, a, length * 0.66, 0.009, tilt, 0.06, dark, leaves, 2);
+      const [x, y, z] = builder.leaf(Math.cos(a) * r, 0, Math.sin(a) * r, a, length * 0.66, 0.007, tilt, 0.06, dark, leaves, 2);
       const dx = Math.cos(a) * Math.sin(tilt);
       const dz = Math.sin(a) * Math.sin(tilt);
       const dy = Math.cos(tilt);
       const color = bloom ?? (look.autumn ? new THREE.Color("#8b7350") : leaves);
-      for (let k = 0; k < 4; k++) {
-        const step = length * 0.09 * k;
-        builder.spindle(x + dx * step, y + dy * step, z + dz * step, dx, dy, dz, length * 0.1,
-          0.013 * (1.15 - k * 0.15) + 0.003 * random(), color.clone().multiplyScalar(between(0.8, 1.18)));
+      for (let k = 0; k < 5; k++) {
+        const step = length * 0.075 * k;
+        builder.spindle(x + dx * step, y + dy * step, z + dz * step, dx, dy, dz, length * 0.085,
+          0.011 * (1.15 - k * 0.13) + 0.003 * random(), color.clone().multiplyScalar(between(0.8, 1.18)));
       }
     }
   } else if (plant.form === "grass") {
-    const blades = fullHeight > 0.5 ? 170 : 100;
+    const blades = fullHeight > 0.5 ? 230 : 130;
     for (let i = 0; i < blades; i++) {
       const a = turn();
       const r = spread * 0.22 * Math.sqrt(random());
       builder.leaf(Math.cos(a) * r, 0, Math.sin(a) * r, a + between(-0.3, 0.3), height * between(0.75, 1.25),
-        0.007 + fullHeight * 0.006, between(0.08, 0.55), between(0.7, 1.7), dark, light, 4);
+        0.006 + fullHeight * 0.006, between(0.08, 0.55), between(0.7, 1.7), dark, light, 4);
     }
     if (plant.flowerColor && (bloom || look.dormant)) {
       for (let i = 0; i < 24; i++) {
@@ -198,11 +198,11 @@ export function perennialGeometry(name: string, plant: FullPlant, month: number)
       const length = height * between(0.7, 0.98);
       const tilt = between(0.03, 0.4);
       const [x, y, z] = builder.leaf(Math.cos(a) * r, 0, Math.sin(a) * r, a, length, 0.012, tilt, 0.1, dark, leaves, 2);
-      for (let k = 0; k < 6; k++) {
-        const t = 0.15 + k * 0.12;
+      for (let k = 0; k < 7; k++) {
+        const t = 0.15 + k * 0.11;
         const out = r + Math.sin(tilt) * length * t;
         builder.leaf(Math.cos(a) * out, length * t * Math.cos(tilt), Math.sin(a) * out, k * 2.4 + i,
-          0.075, 0.04, 1, 0.5, dark, light, 2, "oval");
+          0.07, 0.035, 1, 0.5, dark, light, 2, "oval");
       }
       if (!look.dormant && !look.earlySpring) {
         const color = bloom ?? (look.autumn ? new THREE.Color("#7d4a35") : light);
@@ -210,12 +210,12 @@ export function perennialGeometry(name: string, plant: FullPlant, month: number)
       }
     }
   } else if (plant.form === "cushion") {
-    const leafCount = spread > 0.24 ? 220 : 170;
+    const leafCount = spread > 0.24 ? 260 : 200;
     for (let i = 0; i < leafCount; i++) {
       const a = turn();
       const q = Math.sqrt(random());
       const y = height * Math.sqrt(Math.max(0, 1 - q * q)) * between(0.55, 0.95);
-      const size = Math.max(0.025, fullHeight * 0.22);
+      const size = Math.max(0.02, fullHeight * 0.22);
       builder.leaf(Math.cos(a) * spread * q, y * 0.8, Math.sin(a) * spread * q, turn(), size, size * 0.85,
         between(0.7, 1.4), 0.4, dark, light, 2, "oval");
     }
@@ -229,7 +229,7 @@ export function perennialGeometry(name: string, plant: FullPlant, month: number)
       }
     }
   } else if (plant.form === "foliage") {
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < 38; i++) {
       const a = i * 2.4;
       const r = spread * 0.12;
       const level = between(0.45, 1);
@@ -245,39 +245,65 @@ export function perennialGeometry(name: string, plant: FullPlant, month: number)
       }
     }
   } else if (plant.form === "fern") {
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 15; i++) {
       const a = i * 2.4 + between(0, 0.4);
       let [x, y, z] = [0, 0, 0];
       let tilt = between(0.15, 0.6);
       const length = height * between(1, 1.3);
-      for (let k = 0; k < 12; k++) {
-        const t = k / 12;
+      for (let k = 0; k < 15; k++) {
+        const t = k / 15;
         const width = spread * 0.5 * Math.sin(Math.PI * (0.15 + t * 0.83));
         for (const side of [-1, 1]) {
-          builder.leaf(x, y, z, a + side * 1.35, width, length * 0.075, 1.45, 0.35, dark, light, 2);
+          builder.leaf(x, y, z, a + side * 1.35, width, length * 0.06, 1.45, 0.35, dark, light, 2);
         }
-        x += (Math.cos(a) * Math.sin(tilt) * length) / 12;
-        z += (Math.sin(a) * Math.sin(tilt) * length) / 12;
-        y += (Math.cos(tilt) * length) / 12;
-        tilt += 0.105;
+        x += (Math.cos(a) * Math.sin(tilt) * length) / 15;
+        z += (Math.sin(a) * Math.sin(tilt) * length) / 15;
+        y += (Math.cos(tilt) * length) / 15;
+        tilt += 0.085;
       }
     }
   }
   return builder.geometry();
 }
 
+/** Time in seconds for the sway of plants and grass. It stands still with reduced motion. */
+export interface Wind {
+  value: number;
+}
+
 /**
  * Both sides of a leaf take the light of its normal. A flipped normal would
  * make the back side of each leaf dark.
  */
-export function foliageMaterial(material: THREE.MeshLambertMaterial): THREE.MeshLambertMaterial {
+export function foliageMaterial(
+  material: THREE.MeshStandardMaterial,
+  wind: Wind,
+  strength = 1,
+): THREE.MeshStandardMaterial {
   material.side = THREE.DoubleSide;
   material.onBeforeCompile = (shader) => {
+    shader.uniforms["uTime"] = wind;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float uTime;")
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 origin = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        #else
+          vec3 origin = modelMatrix[3].xyz;
+        #endif
+        float sway = (sin(uTime * 1.3 + origin.x * 0.8 + origin.z * 0.6 + position.y * 1.5) * 0.6
+          + sin(uTime * 2.9 + origin.x * 2.0 + position.x * 2.0) * 0.25)
+          * ${(0.05 * strength).toFixed(4)} * max(position.y, 0.0);
+        transformed.x += sway;
+        transformed.z += sway * 0.6;`,
+      );
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <normal_fragment_begin>",
       "float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;",
     );
   };
-  material.customProgramCacheKey = () => "foliage";
+  material.customProgramCacheKey = () => "foliage" + strength;
   return material;
 }

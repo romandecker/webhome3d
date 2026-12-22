@@ -7,6 +7,8 @@ import * as THREE from "three";
 
 type Mergeable = THREE.Material & {
   color: THREE.Color;
+  roughness?: number;
+  metalness?: number;
   map?: THREE.Texture | null;
   emissive?: THREE.Color;
 };
@@ -35,6 +37,8 @@ export function mergeByLook(roots: THREE.Object3D[]): Merged {
           material.alphaTest,
           material.depthWrite,
           material.emissive?.getHex(),
+          material.roughness,
+          material.metalness,
         ].join("|");
         let batch = batches.get(key);
         if (!batch) batches.set(key, (batch = { material, parts: [] }));

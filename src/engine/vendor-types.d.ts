@@ -221,7 +221,14 @@ declare module "sweethome3dts/SweetHome3D" {
 
   export class Home {
     getWallHeight(): number;
-    getCompass(): { getNorthDirection(): number };
+    getCompass(): {
+      getNorthDirection(): number;
+      /** Radians. */
+      getLatitude(): number;
+      /** Radians. */
+      getLongitude(): number;
+      getTimeZone(): string;
+    };
     getProperty(name: string): string | null;
     setProperty(name: string, value: string | null): void;
     getLevels(): Level[];
