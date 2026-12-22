@@ -51,6 +51,14 @@ export function rememberAccessToken(
 }
 
 /**
+ * Loads the sign-in script before the first tap that needs it. A large cached
+ * plan can block the page for seconds, and a late popup is blocked.
+ */
+export function preloadGoogleIdentityServices(): void {
+  loadGoogleIdentityServices().catch((error: unknown) => console.warn(error));
+}
+
+/**
  * Returns a valid Drive access token: the cached one if it's still valid,
  * otherwise a freshly requested one via a Google Identity Services token
  * client.
@@ -128,9 +136,12 @@ function loadGoogleIdentityServices(): Promise<void> {
     script.src = "https://accounts.google.com/gsi/client";
     script.async = true;
     script.addEventListener("load", () => resolve());
-    script.addEventListener("error", () =>
-      reject(new Error("Failed to load Google Identity Services")),
-    );
+    script.addEventListener("error", () => {
+      // Lets a later tap try again, e.g. after the device was offline.
+      gisLoadPromise = null;
+      script.remove();
+      reject(new Error("Failed to load Google Identity Services"));
+    });
     document.head.appendChild(script);
   });
   return gisLoadPromise;

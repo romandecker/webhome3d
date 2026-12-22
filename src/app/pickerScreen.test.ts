@@ -7,6 +7,7 @@ vi.mock("./googleDriveConfig.ts", () => ({
 
 vi.mock("./driveAuth.ts", () => ({
   getAccessToken: vi.fn().mockResolvedValue("token-abc"),
+  preloadGoogleIdentityServices: vi.fn(),
 }));
 
 vi.mock("./driveBrowser.ts", () => ({
@@ -29,6 +30,7 @@ vi.mock("./fileCache.ts", () => ({
   pruneFileCache: vi.fn().mockResolvedValue(undefined),
 }));
 
+import { getAccessToken } from "./driveAuth.ts";
 import { searchDriveFiles } from "./driveBrowser.ts";
 import { downloadDriveFile } from "./driveDownload.ts";
 import { getDriveFileMetadata } from "./driveMetadata.ts";
@@ -159,7 +161,11 @@ describe("FilePickerScreen provenance", () => {
     resultButton.click();
     await selected;
 
-    expect(cacheOpenedFile).toHaveBeenCalledWith("abc", { blob, name: "House.sh3d" });
+    expect(cacheOpenedFile).toHaveBeenCalledWith("abc", {
+      blob,
+      name: "House.sh3d",
+      modifiedTime: "2026-01-01T00:00:00.000Z",
+    });
   });
 
   it("falls back to an offline-cached copy when reopening a Recent file fails", async () => {
@@ -199,6 +205,8 @@ describe("FilePickerScreen provenance", () => {
     const el = mount();
     const recentButton = el.querySelector<HTMLButtonElement>(".picker__recent .picker__item");
     if (!recentButton) throw new Error("missing recent-file entry");
+    const onSelected = vi.fn();
+    el.addEventListener("file-selected", onSelected);
 
     recentButton.click();
     const status = await vi.waitFor(() => {
@@ -209,7 +217,7 @@ describe("FilePickerScreen provenance", () => {
     });
 
     expect(status).toContain("Couldn't open");
-    expect(getCachedFile).not.toHaveBeenCalled();
+    expect(onSelected).not.toHaveBeenCalled();
   });
 
   it("surfaces the original error when reopening fails with nothing cached", async () => {
@@ -234,5 +242,46 @@ describe("FilePickerScreen provenance", () => {
     });
 
     expect(status).toContain("Couldn't open");
+  });
+
+  function tapCachedRecent(): Promise<FileSelectedDetail> {
+    localStorage.setItem(
+      "webhome3d.recentFiles.v1",
+      JSON.stringify([{ id: "r1", name: "Old.sh3d", lastOpened: 1, lastView: "3d" }]),
+    );
+    vi.mocked(getCachedFile).mockResolvedValueOnce({
+      blob: new Blob(["cached zip"]),
+      name: "Old.sh3d",
+      modifiedTime: "2026-03-03T00:00:00.000Z",
+    });
+    const el = mount();
+    const selected = waitForFileSelected(el);
+    el.querySelector<HTMLButtonElement>(".picker__recent .picker__item")?.click();
+    return selected;
+  }
+
+  it("opens a cached Recent plan with the cached modifiedTime and no download", async () => {
+    vi.mocked(getDriveFileMetadata).mockResolvedValue({
+      id: "r1",
+      name: "Old.sh3d",
+      modifiedTime: "2026-04-04T00:00:00.000Z",
+    });
+
+    const detail = await tapCachedRecent();
+
+    expect(await detail.file.text()).toBe("cached zip");
+    expect(detail.driveProvenance?.modifiedTime).toBe("2026-03-03T00:00:00.000Z");
+    expect(await detail.freshness).toBe("newer");
+    expect(downloadDriveFile).not.toHaveBeenCalled();
+    expect(localStorage.getItem("webhome3d.recentFiles.v1")).toContain('"lastView":"3d"');
+  });
+
+  it("asks for the token in the tap itself, and does not wait for it", async () => {
+    vi.mocked(getAccessToken).mockReturnValueOnce(new Promise<string>(() => {}));
+
+    const selected = tapCachedRecent();
+    expect(getAccessToken).toHaveBeenCalled();
+
+    expect((await selected).file.name).toBe("Old.sh3d");
   });
 });

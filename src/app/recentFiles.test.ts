@@ -5,6 +5,7 @@ import {
   withRecentFile,
   withoutRecentFile,
   type RecentFile,
+  withLastView,
 } from "./recentFiles.ts";
 
 function fakeStorage(initial: Record<string, string> = {}) {
@@ -87,6 +88,36 @@ describe("loadRecentFiles/saveRecentFiles", () => {
 
     expect(loadRecentFiles(fakeStorage({ "webhome3d.recentFiles.v1": raw }))).toEqual([
       { id: "a", name: "a.sh3d", lastOpened: 1 },
+    ]);
+  });
+});
+
+describe("last view", () => {
+  const entry = { id: "a", name: "a.sh3d", lastOpened: 1 };
+
+  it("keeps the last view of a plan when the plan is opened again", () => {
+    const files = withLastView([entry], "a", "3d");
+
+    expect(withRecentFile(files, { ...entry, lastOpened: 2 })).toEqual([
+      { ...entry, lastOpened: 2, lastView: "3d" },
+    ]);
+  });
+
+  it("ignores an id that is not in the list", () => {
+    expect(withLastView([entry], "b", "3d")).toEqual([entry]);
+  });
+
+  it("loads old entries, unknown views, and drops a view that is not a string", () => {
+    const raw = JSON.stringify([
+      entry,
+      { ...entry, id: "b", lastView: "garden" },
+      { ...entry, id: "c", lastView: 3 },
+    ]);
+
+    expect(loadRecentFiles({ getItem: () => raw })).toEqual([
+      entry,
+      { ...entry, id: "b", lastView: "garden" },
+      { ...entry, id: "c" },
     ]);
   });
 });

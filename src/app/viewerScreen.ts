@@ -1,8 +1,17 @@
-import type { DriveProvenance } from "./driveProvenance.ts";
+import type { DriveProvenance, FileSelectedDetail } from "./driveProvenance.ts";
 import { getAccessToken } from "./driveAuth.ts";
 import { createDriveFile, uploadDriveFile } from "./driveUpload.ts";
-import { downloadDriveFile } from "./driveDownload.ts";
 import { getDriveFileMetadata } from "./driveMetadata.ts";
+import {
+  downloadPlan,
+  forgetRecentPlan,
+  getLastView,
+  rememberLastView,
+  rememberPlan,
+} from "./drivePlans.ts";
+import type { Freshness } from "./freshness.ts";
+import type { FreshnessNotice } from "./freshnessNotice.ts";
+import "./freshnessNotice.ts";
 import { loadHomeFromUrl } from "../engine/loadHome.ts";
 import { writeHomeToBlob } from "../engine/homeSerializer.ts";
 import { mountViewer, applyUnit, type MountedViewer } from "../engine/mountViewer.ts";
@@ -90,6 +99,7 @@ export class PlanViewerScreen extends HTMLElement {
   #saveButton!: HTMLButtonElement;
   #saveErrorEl!: HTMLElement;
   #saveConflictDialog!: SaveConflictDialog;
+  #freshnessNotice!: FreshnessNotice;
   #mode: ViewMode = "2d";
   #objectUrl: string | null = null;
   #settings: AppSettings = loadSettings();
@@ -227,7 +237,8 @@ export class PlanViewerScreen extends HTMLElement {
           display: none;
         }
         .viewer.inspector-open .viewer__plan,
-        .viewer.inspector-open .viewer__3d {
+        .viewer.inspector-open .viewer__3d,
+        .viewer.inspector-open freshness-notice {
           display: none;
         }
       </style>
@@ -243,6 +254,7 @@ export class PlanViewerScreen extends HTMLElement {
           <select class="viewer__level is-hidden" title="Level"></select>
           <button type="button" class="viewer__camera is-hidden" title="Switch to Visitor view">Visitor</button>
           <button type="button" class="viewer__toggle">3D</button>
+          <freshness-notice></freshness-notice>
         </div>
         <div id="home-plan" class="viewer__plan"></div>
         <canvas id="home-3d-view" class="viewer__3d is-hidden" tabindex="1"></canvas>
@@ -278,6 +290,7 @@ export class PlanViewerScreen extends HTMLElement {
     this.#saveButton = this.#require<HTMLButtonElement>(".viewer__save");
     this.#saveErrorEl = this.#require(".viewer__save-error");
     this.#saveConflictDialog = this.#require("save-conflict-dialog");
+    this.#freshnessNotice = this.#require("freshness-notice");
 
     this.#require(".viewer__back").addEventListener("click", () => {
       history.back();
@@ -364,12 +377,18 @@ export class PlanViewerScreen extends HTMLElement {
    * `driveProvenance` is threaded through from the picker (see
    * driveProvenance.ts) and held for the life of this viewer session — it's
    * `null` for a plan opened via the local file picker, in which case the
-   * Save button never renders (docs/adr/0011).
+   * Save button never renders (docs/adr/0011). `freshness` is set for a
+   * cached copy (docs/adr/0015). Call this once per element.
    */
-  loadFile(file: File, driveProvenance: DriveProvenance | null = null): void {
+  loadFile(
+    file: File,
+    driveProvenance: DriveProvenance | null = null,
+    freshness?: Promise<Freshness>,
+  ): void {
     this.#fileName = file.name;
     this.#driveProvenance = driveProvenance;
     this.#updateSaveButton();
+    if (driveProvenance && freshness) this.#watchFreshness(driveProvenance, freshness);
     const url = URL.createObjectURL(file);
     this.#objectUrl = url;
 
@@ -408,6 +427,7 @@ export class PlanViewerScreen extends HTMLElement {
         this.#updateScratchIndicator();
         this.#updateUndoRedoControl();
         this.#updateCameraButton();
+        this.#restoreLastView();
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
@@ -419,6 +439,20 @@ export class PlanViewerScreen extends HTMLElement {
     // same blob URL, well after the initial home parse resolves. Revoking
     // eagerly breaks those later fetches. See disconnectedCallback for the
     // actual cleanup point.
+  }
+
+  #watchFreshness(provenance: DriveProvenance, freshness: Promise<Freshness>): void {
+    this.#freshnessNotice.watch(freshness, {
+      isDirty: () => !(this.#mounted?.undoRedo.isClean() ?? true),
+      download: () => this.#downloadLatest(provenance),
+      onGone: () => void forgetRecentPlan(provenance.id),
+    });
+  }
+
+  /** Views that this build does not know stay in 2D. */
+  #restoreLastView(): void {
+    const provenance = this.#driveProvenance;
+    if (provenance && getLastView(provenance.id) === "3d") this.#setMode("3d");
   }
 
   get driveProvenance(): DriveProvenance | null {
@@ -642,6 +676,8 @@ export class PlanViewerScreen extends HTMLElement {
     const blob = await writeHomeToBlob(home, provenance.name);
     const { modifiedTime } = await uploadDriveFile(provenance.id, blob, token);
     this.#driveProvenance = { ...provenance, modifiedTime };
+    rememberPlan(this.#driveProvenance, blob);
+    this.#freshnessNotice.dismiss();
     mounted.undoRedo.markClean();
     this.#updateScratchIndicator();
   }
@@ -663,31 +699,45 @@ export class PlanViewerScreen extends HTMLElement {
     const blob = await writeHomeToBlob(home, provenance.name);
     const { id, modifiedTime } = await createDriveFile(provenance.name, blob, accessToken);
     this.#driveProvenance = { id, name: provenance.name, modifiedTime };
+    rememberPlan(this.#driveProvenance, blob);
+    rememberLastView(id, this.#mode);
+    this.#freshnessNotice.dismiss();
     mounted.undoRedo.markClean();
     this.#updateScratchIndicator();
   }
 
-  /**
-   * "Discard my edits and reload the latest version" — re-downloads the
-   * current Drive file and re-mounts the viewer from it via the same
-   * `loadFile` path a fresh open uses, dropping this session's scratch
-   * edits (docs/adr/0012).
-   */
+  /** "Discard my edits and reload the latest version" (docs/adr/0012). */
   async #discardAndReloadFromDrive(provenance: DriveProvenance): Promise<void> {
     this.#saveErrorEl.textContent = "";
     try {
-      const accessToken = await getAccessToken();
-      const [blob, metadata] = await Promise.all([
-        downloadDriveFile(provenance.id, accessToken),
-        getDriveFileMetadata(provenance.id, accessToken),
-      ]);
-      const file = new File([blob], metadata.name, {
-        type: blob.type || "application/octet-stream",
-      });
-      this.loadFile(file, metadata);
+      const show = await this.#downloadLatest(provenance);
+      show();
     } catch (error) {
       this.#reportSaveError(error);
     }
+  }
+
+  /**
+   * Downloads the current Drive file. Call it in a tap (see driveAuth.ts).
+   * The returned step replaces this viewer with one for the new version,
+   * which drops all scratch edits. It does nothing if the user left the plan.
+   */
+  async #downloadLatest(provenance: DriveProvenance): Promise<() => void> {
+    const accessToken = await getAccessToken();
+    const { blob, metadata } = await downloadPlan(provenance.id, accessToken);
+    return () => {
+      if (!this.isConnected) return;
+      rememberPlan(metadata, blob);
+      const file = new File([blob], metadata.name, {
+        type: blob.type || "application/octet-stream",
+      });
+      this.dispatchEvent(
+        new CustomEvent<FileSelectedDetail>("plan-reload", {
+          detail: { file, driveProvenance: metadata },
+          bubbles: true,
+        }),
+      );
+    };
   }
 
   #reportSaveError(error: unknown): void {
@@ -704,6 +754,7 @@ export class PlanViewerScreen extends HTMLElement {
 
   #setMode(mode: ViewMode): void {
     this.#mode = mode;
+    if (this.#driveProvenance) rememberLastView(this.#driveProvenance.id, mode);
     this.#planEl.classList.toggle("is-hidden", mode !== "2d");
     this.#view3DEl.classList.toggle("is-hidden", mode !== "3d");
     this.#toggleButton.textContent = mode === "2d" ? "3D" : "2D";

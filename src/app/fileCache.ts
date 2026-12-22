@@ -1,6 +1,6 @@
 /**
- * Caches the raw bytes of the last-opened Drive file(s) so a recent plan can
- * be reopened with no network — the "last-opened file" half of the PWA shell
+ * Caches the raw bytes of the last-opened Drive file(s) so a recent plan opens
+ * at once (see docs/adr/0015), also with no network — the "last-opened file" half of the PWA shell
  * (app-shell/asset caching is handled separately by the service worker
  * config in vite.config.ts). See docs/adr/0009-google-drive-oauth-and-search.md
  * for why Recent is Drive-only (no equivalent local-file cache is needed).
@@ -11,6 +11,11 @@
 export interface CachedFile {
   blob: Blob;
   name: string;
+  /**
+   * The Drive `modifiedTime` of exactly these bytes (see docs/adr/0015).
+   * Missing in entries from older builds: download those again.
+   */
+  modifiedTime?: string;
 }
 
 export interface FileCacheStore {

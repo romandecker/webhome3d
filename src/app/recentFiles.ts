@@ -2,6 +2,11 @@ export interface RecentFile {
   id: string;
   name: string;
   lastOpened: number;
+  /**
+   * The view that was open last (see docs/adr/0015). A free string, so that
+   * an entry with a view this build does not know stays valid.
+   */
+  lastView?: string;
 }
 
 const STORAGE_KEY = "webhome3d.recentFiles.v1";
@@ -46,7 +51,13 @@ export function withRecentFile(
   file: RecentFile,
 ): RecentFile[] {
   const rest = files.filter((existing) => existing.id !== file.id);
-  return [file, ...rest].slice(0, MAX_RECENT_FILES);
+  const lastView = file.lastView ?? files.find((existing) => existing.id === file.id)?.lastView;
+  const entry = lastView === undefined ? file : { ...file, lastView };
+  return [entry, ...rest].slice(0, MAX_RECENT_FILES);
+}
+
+export function withLastView(files: RecentFile[], id: string, lastView: string): RecentFile[] {
+  return files.map((file) => (file.id === id ? { ...file, lastView } : file));
 }
 
 /** Removes an entry, e.g. after Drive reports the file is no longer accessible. */
@@ -59,7 +70,7 @@ export function withoutRecentFile(
 
 function sanitizeRecentFiles(parsed: unknown): RecentFile[] {
   if (!Array.isArray(parsed)) return [];
-  return parsed.filter(isRecentFile).slice(0, MAX_RECENT_FILES);
+  return parsed.filter(isRecentFile).slice(0, MAX_RECENT_FILES).map(withValidLastView);
 }
 
 function isRecentFile(value: unknown): value is RecentFile {
@@ -70,4 +81,10 @@ function isRecentFile(value: unknown): value is RecentFile {
     typeof (value as RecentFile).name === "string" &&
     typeof (value as RecentFile).lastOpened === "number"
   );
+}
+
+/** A bad `lastView` must not remove the whole entry. */
+function withValidLastView(file: RecentFile): RecentFile {
+  const { lastView, ...rest } = file;
+  return typeof lastView === "string" ? file : rest;
 }

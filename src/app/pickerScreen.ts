@@ -1,18 +1,13 @@
 import { BUILD_INFO, formatBuildInfo } from "./buildInfo.ts";
 import { isGoogleDriveConfigured } from "./googleDriveConfig.ts";
-import { getAccessToken } from "./driveAuth.ts";
+import { getAccessToken, preloadGoogleIdentityServices } from "./driveAuth.ts";
 import { searchDriveFiles, type DriveSearchResult } from "./driveBrowser.ts";
-import { DriveFileNotFoundError, downloadDriveFile } from "./driveDownload.ts";
-import { getDriveFileMetadata } from "./driveMetadata.ts";
+import { DriveFileNotFoundError } from "./driveDownload.ts";
+import { downloadPlan, forgetRecentPlan, rememberPlan, touchRecentPlan } from "./drivePlans.ts";
+import { checkFreshness, type Freshness } from "./freshness.ts";
 import type { DriveProvenance, FileSelectedDetail } from "./driveProvenance.ts";
-import { cacheOpenedFile, getCachedFile, pruneFileCache } from "./fileCache.ts";
-import {
-  loadRecentFiles,
-  saveRecentFiles,
-  withRecentFile,
-  withoutRecentFile,
-  type RecentFile,
-} from "./recentFiles.ts";
+import { getCachedFile } from "./fileCache.ts";
+import { loadRecentFiles, type RecentFile } from "./recentFiles.ts";
 
 /** Debounces search-as-you-type so every keystroke doesn't hit the Drive API. */
 const SEARCH_DEBOUNCE_MS = 300;
@@ -195,6 +190,8 @@ export class FilePickerScreen extends HTMLElement {
       driveButton.disabled = true;
       driveButton.title =
         "Set GOOGLE_DRIVE_CLIENT_ID in src/app/googleDriveConfig.ts first";
+    } else if (this.#recentFiles.length > 0) {
+      preloadGoogleIdentityServices();
     }
 
     driveButton.addEventListener("click", () => {
@@ -306,45 +303,49 @@ export class FilePickerScreen extends HTMLElement {
       });
   }
 
+  /**
+   * A cached copy opens at once, and Drive is compared in the background
+   * (docs/adr/0015). Without one, the file is downloaded.
+   */
   async #openDriveFile(id: string, name: string): Promise<void> {
     this.#setStatus(`Opening "${name}"…`);
+    // Before any await: a sign-in popup needs the user's tap (see driveAuth.ts).
+    const tokenRequest = getAccessToken();
+    tokenRequest.catch(() => {}); // Handled where it is awaited.
+    const cached = await getCachedFile(id);
+
+    if (cached?.modifiedTime !== undefined) {
+      const provenance = { id, name: cached.name, modifiedTime: cached.modifiedTime };
+      touchRecentPlan(id, cached.name);
+      this.#setStatus(null);
+      this.#emitFileSelected(
+        toFile(cached.blob, cached.name),
+        provenance,
+        checkFreshness(provenance, tokenRequest),
+      );
+      return;
+    }
+
     try {
-      const accessToken = await getAccessToken();
-      const [blob, metadata] = await Promise.all([
-        downloadDriveFile(id, accessToken),
-        getDriveFileMetadata(id, accessToken),
-      ]);
+      const { blob, metadata } = await downloadPlan(id, await tokenRequest);
       const file = toFile(blob, metadata.name);
-      this.#recentFiles = withRecentFile(this.#recentFiles, {
-        id,
-        name: metadata.name,
-        lastOpened: Date.now(),
-      });
-      saveRecentFiles(this.#recentFiles);
-      void pruneFileCache(this.#recentFiles.map((recentFile) => recentFile.id));
-      void cacheOpenedFile(id, { blob, name: metadata.name });
+      rememberPlan(metadata, blob);
+      this.#recentFiles = loadRecentFiles();
       this.#setStatus(null);
       this.#emitFileSelected(file, metadata);
     } catch (error) {
       if (error instanceof DriveFileNotFoundError) {
-        this.#recentFiles = withoutRecentFile(this.#recentFiles, id);
-        saveRecentFiles(this.#recentFiles);
+        this.#recentFiles = forgetRecentPlan(id);
         this.#renderRecentFiles();
         this.#setStatus(`"${name}" is no longer available and was removed from Recent.`);
         return;
       }
 
-      // A network failure (offline, the common case, or a request that
-      // never reached Drive at all) falls back to whatever this file's last
-      // successful open cached. Anything else — an auth failure, a
-      // cancelled sign-in — surfaces normally below instead of silently
-      // serving a stale copy while online. No Drive provenance for the
-      // resulting File: without a fresh `modifiedTime` there's no accurate
-      // Save baseline (see ADR-0012), and per the PWA shell scope (issue #8)
-      // offline editing isn't required — this plan just becomes viewable,
-      // same as a locally opened one.
-      const cached = isLikelyOffline(error) ? await getCachedFile(id) : null;
-      if (cached) {
+      // An entry from an older build has no `modifiedTime`. Offline, it still
+      // opens, but without Drive provenance: there is no accurate Save
+      // baseline for it (see docs/adr/0012). Other failures, e.g. a cancelled
+      // sign-in, surface below.
+      if (cached && isLikelyOffline(error)) {
         const file = toFile(cached.blob, cached.name);
         this.#setStatus(
           `Opened "${cached.name}" from an offline copy — this may not be the latest version.`,
@@ -359,10 +360,14 @@ export class FilePickerScreen extends HTMLElement {
     }
   }
 
-  #emitFileSelected(file: File, driveProvenance: DriveProvenance | null): void {
+  #emitFileSelected(
+    file: File,
+    driveProvenance: DriveProvenance | null,
+    freshness?: Promise<Freshness>,
+  ): void {
     this.dispatchEvent(
       new CustomEvent<FileSelectedDetail>("file-selected", {
-        detail: { file, driveProvenance },
+        detail: { file, driveProvenance, ...(freshness && { freshness }) },
         bubbles: true,
       }),
     );

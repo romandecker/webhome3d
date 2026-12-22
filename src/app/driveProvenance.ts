@@ -1,3 +1,5 @@
+import type { Freshness } from "./freshness.ts";
+
 /**
  * Identifies a plan as having been opened from Google Drive, threaded from
  * the picker (search result or Recent-list click) through the
@@ -5,9 +7,9 @@
  * session. Plans opened via the local file picker carry no provenance
  * (`null`) — see docs/adr/0011-drive-write-back-uses-existing-scope-and-homerecorder.md.
  *
- * `modifiedTime` is fetched fresh from Drive at open time (not read from
- * recentFiles.ts, which doesn't store it) so docs/adr/0012's conflict check
- * has an accurate baseline.
+ * `modifiedTime` always belongs to the bytes of the open plan: from Drive for
+ * a download, from the cache entry for a cached copy (docs/adr/0015). This
+ * keeps docs/adr/0012's conflict check accurate.
  */
 export interface DriveProvenance {
   id: string;
@@ -19,4 +21,6 @@ export interface DriveProvenance {
 export interface FileSelectedDetail {
   file: File;
   driveProvenance: DriveProvenance | null;
+  /** Set only for a cached copy: the background comparison with Drive. */
+  freshness?: Promise<Freshness>;
 }

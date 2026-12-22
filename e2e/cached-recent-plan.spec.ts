@@ -1,0 +1,170 @@
+// Recent plans open from the cached copy first (docs/adr/0015). All Google
+// traffic is stubbed: a fake sign-in token, and routes for the Drive API.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import type { Page } from "@playwright/test";
+import { expect, PLAN_CANVAS_SELECTOR, STATUS_SELECTOR, test } from "./fixtures.ts";
+import { dispatchTouchDrag } from "./helpers.ts";
+
+const PLAN = readFileSync(fileURLToPath(new URL("../fixtures/sample.sh3d", import.meta.url)));
+const NOTICE = "freshness-notice";
+const RECENT_ITEM = "file-picker-screen .picker__recent .picker__item";
+
+interface FakeDrive {
+  modifiedTime: string;
+  status: number;
+  downloads: number;
+  uploads: number;
+}
+
+async function stubDrive(page: Page): Promise<FakeDrive> {
+  const drive: FakeDrive = { modifiedTime: "2026-01-01T00:00:00.000Z", status: 200, downloads: 0, uploads: 0 };
+  await page.route("https://accounts.google.com/**", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: "" }),
+  );
+  await page.route("https://www.googleapis.com/**", async (route) => {
+    const request = route.request();
+    if (drive.status !== 200) return route.fulfill({ status: drive.status });
+    if (request.url().includes("/upload/")) {
+      drive.uploads++;
+      drive.modifiedTime = `2026-05-0${drive.uploads}T00:00:00.000Z`;
+      return route.fulfill({ json: { modifiedTime: drive.modifiedTime } });
+    }
+    if (request.url().includes("alt=media")) {
+      drive.downloads++;
+      return route.fulfill({ body: PLAN });
+    }
+    return route.fulfill({ json: { id: "p1", name: "House.sh3d", modifiedTime: drive.modifiedTime } });
+  });
+  await page.addInitScript(() => {
+    sessionStorage.setItem(
+      "webhome3d.driveToken.v1",
+      JSON.stringify({ value: "fake", expiresAt: Date.now() + 3_600_000 }),
+    );
+    if (!localStorage.getItem("webhome3d.recentFiles.v1")) {
+      localStorage.setItem(
+        "webhome3d.recentFiles.v1",
+        JSON.stringify([{ id: "p1", name: "House.sh3d", lastOpened: 1 }]),
+      );
+    }
+  });
+  return drive;
+}
+
+async function openRecent(page: Page): Promise<void> {
+  await page.click(RECENT_ITEM);
+  await expect(page.locator(STATUS_SELECTOR)).toContainText("Loaded", { timeout: 30_000 });
+}
+
+async function backToPicker(page: Page): Promise<void> {
+  await page.click("plan-viewer-screen .viewer__back");
+  await expect(page.locator(RECENT_ITEM)).toBeVisible();
+}
+
+/** Drags a piece of furniture, so the plan has unsaved edits. */
+async function editPlan(page: Page): Promise<void> {
+  const point = await page.evaluate(() => {
+    const mounted = document.querySelector("plan-viewer-screen")!.getMountedViewer()!;
+    const furniture = mounted.home.getFurniture()[0]!;
+    mounted.home.setSelectedItems([furniture]);
+    return {
+      x: mounted.planView.convertXModelToScreen(furniture.getX()),
+      y: mounted.planView.convertYModelToScreen(furniture.getY()),
+    };
+  });
+  await page.waitForTimeout(100);
+  await dispatchTouchDrag(page, PLAN_CANVAS_SELECTOR, point.x, point.y, point.x + 60, point.y + 40);
+  await expect(page.locator("plan-viewer-screen .viewer__save")).toBeEnabled();
+}
+
+function cachedModifiedTime(page: Page): Promise<string | undefined> {
+  return page.evaluate(
+    () =>
+      new Promise<string | undefined>((resolve) => {
+        const open = indexedDB.open("webhome3d-file-cache");
+        open.onsuccess = () => {
+          const get = open.result.transaction("files").objectStore("files").get("p1");
+          get.onsuccess = () => resolve((get.result as { modifiedTime?: string })?.modifiedTime);
+        };
+      }),
+  );
+}
+
+/** Opens the plan once, so the cache holds it, and returns to the picker. */
+async function openedOnce(page: Page): Promise<FakeDrive> {
+  const drive = await stubDrive(page);
+  await page.goto("/");
+  await openRecent(page);
+  await expect.poll(() => cachedModifiedTime(page)).toBe(drive.modifiedTime);
+  await backToPicker(page);
+  return drive;
+}
+
+test("opens from the cache without a download, and restores the last view", async ({ page }) => {
+  const drive = await openedOnce(page);
+  await openRecent(page);
+  await page.click("plan-viewer-screen .viewer__toggle");
+  await backToPicker(page);
+
+  await openRecent(page);
+
+  await expect(page.locator('[id="home-3d-view"]')).toBeVisible();
+  await expect(page.locator(`${NOTICE} .freshness`)).toHaveCount(0);
+  expect(drive.downloads).toBe(1);
+});
+
+test("offers a reload for a newer version and warns about unsaved edits", async ({ page }) => {
+  const drive = await openedOnce(page);
+  drive.modifiedTime = "2026-02-01T00:00:00.000Z";
+
+  await openRecent(page);
+  await expect(page.locator(NOTICE)).toContainText("Newer version available");
+  expect(drive.downloads).toBe(1);
+
+  await editPlan(page);
+  await page.click(`${NOTICE} .reload`);
+  await expect(page.locator(NOTICE)).toContainText("discards your unsaved edits");
+  await page.click(`${NOTICE} .discard`);
+
+  await expect(page.locator("plan-viewer-screen .viewer__save")).toBeDisabled();
+  await expect(page.locator(STATUS_SELECTOR)).toContainText("Loaded", { timeout: 30_000 });
+  await expect(page.locator(`${NOTICE} .freshness`)).toHaveCount(0);
+  expect(drive.downloads).toBe(2);
+  await expect.poll(() => cachedModifiedTime(page)).toBe(drive.modifiedTime);
+});
+
+test("guards a Save of a cached copy, then keeps the cache current", async ({ page }) => {
+  const drive = await openedOnce(page);
+  drive.modifiedTime = "2026-02-01T00:00:00.000Z";
+  await openRecent(page);
+  await editPlan(page);
+
+  await page.click("plan-viewer-screen .viewer__save");
+  await expect(page.locator("save-conflict-dialog dialog")).toBeVisible();
+  expect(drive.uploads).toBe(0);
+  await page.click("save-conflict-dialog .overwrite");
+
+  await expect.poll(() => cachedModifiedTime(page)).toBe("2026-05-01T00:00:00.000Z");
+  await expect(page.locator(`${NOTICE} .freshness`)).toHaveCount(0);
+
+  await backToPicker(page);
+  await openRecent(page);
+  await expect(page.locator(`${NOTICE} .freshness`)).toHaveCount(0);
+  expect(drive.downloads).toBe(1);
+});
+
+test("keeps the plan open when the check fails or the file is gone", async ({ page }) => {
+  const drive = await openedOnce(page);
+
+  drive.status = 500;
+  await openRecent(page);
+  await expect(page.locator(NOTICE)).toContainText("Could not check for a newer version");
+  await backToPicker(page);
+
+  drive.status = 404;
+  await openRecent(page);
+  await expect(page.locator(NOTICE)).toContainText("removed from Recent");
+  await expect(page.locator(STATUS_SELECTOR)).toContainText("Loaded");
+  await page.click("plan-viewer-screen .viewer__back");
+  await expect(page.locator(RECENT_ITEM)).toHaveCount(0);
+});

@@ -7,7 +7,7 @@ import "@flyskypie/j4ts-swingundo";
 
 import "./pickerScreen.ts";
 import "./viewerScreen.ts";
-import type { DriveProvenance, FileSelectedDetail } from "./driveProvenance.ts";
+import type { FileSelectedDetail } from "./driveProvenance.ts";
 
 interface AppHistoryState {
   screen: "picker" | "viewer";
@@ -21,16 +21,20 @@ function showPicker(): void {
   appEl.replaceChildren(document.createElement("file-picker-screen"));
 }
 
-function showViewer(file: File, driveProvenance: DriveProvenance | null): void {
+function showViewer({ file, driveProvenance, freshness }: FileSelectedDetail): void {
   const viewer = document.createElement("plan-viewer-screen");
   appEl.replaceChildren(viewer);
-  viewer.loadFile(file, driveProvenance);
+  viewer.loadFile(file, driveProvenance, freshness);
 }
 
 appEl.addEventListener("file-selected", (event) => {
-  const { file, driveProvenance } = (event as CustomEvent<FileSelectedDetail>).detail;
   history.pushState({ screen: "viewer" } satisfies AppHistoryState, "");
-  showViewer(file, driveProvenance);
+  showViewer((event as CustomEvent<FileSelectedDetail>).detail);
+});
+
+// A reload of the open plan: a fresh viewer, and no new history entry.
+appEl.addEventListener("plan-reload", (event) => {
+  showViewer((event as CustomEvent<FileSelectedDetail>).detail);
 });
 
 window.addEventListener("popstate", (event) => {
