@@ -190,7 +190,9 @@ export class PlanViewerScreen extends HTMLElement {
           color: var(--danger);
           font-weight: 600;
         }
-        .viewer__bar button {
+        /* Not the buttons of the freshness notice, which hangs in the bar. */
+        .viewer__bar > button,
+        .viewer__views > button {
           min-width: 40px;
           padding: 0 8px;
         }
@@ -262,7 +264,8 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer:has(.has-selection-strip, .has-measurement-bar) .viewer__scratch-indicator {
           bottom: calc(${SELECTION_STRIP_HEIGHT_PX}px + 18px + env(safe-area-inset-bottom, 0px));
         }
-        .viewer:has(.measurement-overlay__controls:not(.is-hidden)) .viewer__scratch-indicator {
+        .viewer:has(.measurement-overlay:not(.is-hidden) .measurement-overlay__controls:not(.is-hidden))
+          .viewer__scratch-indicator {
           bottom: calc(84px + env(safe-area-inset-bottom, 0px));
         }
         /* Garden view has its own controls at the bottom. */

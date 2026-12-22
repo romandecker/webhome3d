@@ -26,9 +26,6 @@ export class MeasurementBar extends HTMLElement {
           font-size: 17px;
           font-weight: 700;
         }
-        .measurement-bar__again {
-          min-height: 40px;
-        }
       </style>
       <div class="measurement-bar ui-bottom-bar is-hidden">
         <span class="measurement-bar__distance"></span>

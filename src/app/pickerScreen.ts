@@ -95,6 +95,10 @@ export class FilePickerScreen extends HTMLElement {
           box-shadow: var(--shadow);
           overflow-wrap: anywhere;
         }
+        .picker__status.is-error {
+          color: var(--danger);
+          font-weight: 600;
+        }
         li.picker__status {
           color: var(--soft);
         }
@@ -246,7 +250,7 @@ export class FilePickerScreen extends HTMLElement {
       await this.#runDriveSearch("");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.#setStatus(`Couldn't connect to Google Drive: ${message}`);
+      this.#setStatus(`Couldn't connect to Google Drive: ${message}`, true);
       console.error(error);
     }
   }
@@ -267,7 +271,7 @@ export class FilePickerScreen extends HTMLElement {
     } catch (error) {
       if (requestId !== this.#searchRequestId) return;
       const message = error instanceof Error ? error.message : String(error);
-      this.#setStatus(`Drive search failed: ${message}`);
+      this.#setStatus(`Drive search failed: ${message}`, true);
       console.error(error);
     }
   }
@@ -361,7 +365,7 @@ export class FilePickerScreen extends HTMLElement {
       if (error instanceof DriveFileNotFoundError) {
         this.#recentFiles = forgetRecentPlan(id);
         this.#renderRecentFiles();
-        this.#setStatus(`"${name}" is no longer available and was removed from Recent.`);
+        this.#setStatus(`"${name}" is no longer available and was removed from Recent.`, true);
         return;
       }
 
@@ -379,7 +383,7 @@ export class FilePickerScreen extends HTMLElement {
       }
 
       const message = error instanceof Error ? error.message : String(error);
-      this.#setStatus(`Couldn't open "${name}": ${message}`);
+      this.#setStatus(`Couldn't open "${name}": ${message}`, true);
       console.error(error);
     }
   }
@@ -397,7 +401,8 @@ export class FilePickerScreen extends HTMLElement {
     );
   }
 
-  #setStatus(message: string | null): void {
+  #setStatus(message: string | null, isError = false): void {
+    this.#statusEl.classList.toggle("is-error", isError);
     this.#statusEl.textContent = message ?? "";
     this.#statusEl.hidden = message === null;
   }

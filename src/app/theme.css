@@ -69,7 +69,7 @@ body {
 
 @media (hover: hover) {
   .ui-button:hover:not(:disabled) {
-    background: var(--hover);
+    background-color: var(--hover);
   }
 }
 
@@ -81,7 +81,7 @@ body {
 .ui-button--primary:hover:not(:disabled),
 .ui-button.is-active,
 .ui-button.is-active:hover:not(:disabled) {
-  background: var(--green);
+  background-color: var(--green);
   color: var(--on-green);
 }
 

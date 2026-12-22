@@ -44,6 +44,10 @@ export class UndoRedoControl extends HTMLElement {
           background: var(--field);
           box-shadow: var(--shadow);
         }
+        /* The hover colour must stay opaque over the plan. */
+        .undo-redo button:hover:not(:disabled) {
+          background: color-mix(in srgb, var(--ink) 8%, var(--field));
+        }
         /* The plan under the button is white, so a faded button stays legible. */
         .undo-redo button:disabled {
           opacity: 1;
