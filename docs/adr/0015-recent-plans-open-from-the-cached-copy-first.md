@@ -37,6 +37,8 @@ again.
   opened offline, has none.
 - A download reads `modifiedTime` before the bytes. The stored value is then
   never newer than the bytes.
+- The sign-in script loads with the picker if Recent has entries. A large
+  cached plan can block the page, and then a late sign-in popup is blocked.
 - "Save my edits as a new file" adds the new file to Recent and to the cache.
 - If sign-in fails or is cancelled, the plan stays open. The app shows that it
   could not check for a newer version.

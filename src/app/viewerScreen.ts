@@ -1,6 +1,7 @@
 import type { DriveProvenance, FileSelectedDetail } from "./driveProvenance.ts";
 import { getAccessToken } from "./driveAuth.ts";
 import { createDriveFile, uploadDriveFile } from "./driveUpload.ts";
+import { DriveFileNotFoundError } from "./driveDownload.ts";
 import { getDriveFileMetadata } from "./driveMetadata.ts";
 import {
   downloadPlan,
@@ -8,6 +9,7 @@ import {
   getLastView,
   rememberLastView,
   rememberPlan,
+  toPlanFile,
 } from "./drivePlans.ts";
 import type { Freshness } from "./freshness.ts";
 import type { FreshnessNotice } from "./freshnessNotice.ts";
@@ -107,6 +109,7 @@ export class PlanViewerScreen extends HTMLElement {
   #home: Home | null = null;
   #fileName = "";
   #driveProvenance: DriveProvenance | null = null;
+  /** A Save or a reload is in progress. Only one can run at a time. */
   #saving = false;
   #selectedItems: readonly Selectable[] = [];
   #unsubscribeUndoRedo: (() => void) | null = null;
@@ -396,6 +399,9 @@ export class PlanViewerScreen extends HTMLElement {
       this.#statusEl.textContent = `Loading… ${Math.round(progress.percentage * 100)}%`;
     })
       .then((home) => {
+        // The user left, or a reload replaced this viewer. The container ids
+        // now belong to another viewer.
+        if (!this.isConnected) return;
         this.#home = home;
         this.#mounted = mountViewer(
           home,
@@ -675,11 +681,7 @@ export class PlanViewerScreen extends HTMLElement {
     const token = accessToken ?? (await getAccessToken());
     const blob = await writeHomeToBlob(home, provenance.name);
     const { modifiedTime } = await uploadDriveFile(provenance.id, blob, token);
-    this.#driveProvenance = { ...provenance, modifiedTime };
-    rememberPlan(this.#driveProvenance, blob);
-    this.#freshnessNotice.dismiss();
-    mounted.undoRedo.markClean();
-    this.#updateScratchIndicator();
+    this.#adoptSavedVersion({ ...provenance, modifiedTime }, blob, mounted);
   }
 
   /**
@@ -698,9 +700,14 @@ export class PlanViewerScreen extends HTMLElement {
     const accessToken = await getAccessToken();
     const blob = await writeHomeToBlob(home, provenance.name);
     const { id, modifiedTime } = await createDriveFile(provenance.name, blob, accessToken);
-    this.#driveProvenance = { id, name: provenance.name, modifiedTime };
-    rememberPlan(this.#driveProvenance, blob);
+    this.#adoptSavedVersion({ id, name: provenance.name, modifiedTime }, blob, mounted);
     rememberLastView(id, this.#mode);
+  }
+
+  /** `blob` is now the latest Drive version of the open plan. */
+  #adoptSavedVersion(saved: DriveProvenance, blob: Blob, mounted: MountedViewer): void {
+    this.#driveProvenance = saved;
+    rememberPlan(saved, blob);
     this.#freshnessNotice.dismiss();
     mounted.undoRedo.markClean();
     this.#updateScratchIndicator();
@@ -720,27 +727,44 @@ export class PlanViewerScreen extends HTMLElement {
   /**
    * Downloads the current Drive file. Call it in a tap (see driveAuth.ts).
    * The returned step replaces this viewer with one for the new version,
-   * which drops all scratch edits. It does nothing if the user left the plan.
+   * which drops all scratch edits. It does nothing if the user left the plan
+   * or a Save is in progress. Save is disabled during the download.
    */
   async #downloadLatest(provenance: DriveProvenance): Promise<() => void> {
-    const accessToken = await getAccessToken();
-    const { blob, metadata } = await downloadPlan(provenance.id, accessToken);
+    if (this.#saving) throw new Error("A save is in progress");
+    this.#saving = true;
+    this.#updateSaveButton();
+    let download;
+    try {
+      download = await downloadPlan(provenance.id, await getAccessToken());
+    } catch (error) {
+      this.#forgetIfGone(error, provenance.id);
+      throw error;
+    } finally {
+      this.#saving = false;
+      this.#updateSaveButton();
+    }
+    const { blob, metadata } = download;
     return () => {
-      if (!this.isConnected) return;
+      if (!this.isConnected || this.#saving) return;
       rememberPlan(metadata, blob);
-      const file = new File([blob], metadata.name, {
-        type: blob.type || "application/octet-stream",
-      });
       this.dispatchEvent(
         new CustomEvent<FileSelectedDetail>("plan-reload", {
-          detail: { file, driveProvenance: metadata },
+          detail: { file: toPlanFile(blob, metadata.name), driveProvenance: metadata },
           bubbles: true,
         }),
       );
     };
   }
 
+  /** A file that is gone from Drive leaves Recent. The open plan stays. */
+  #forgetIfGone(error: unknown, id: string): void {
+    if (error instanceof DriveFileNotFoundError) forgetRecentPlan(id);
+  }
+
   #reportSaveError(error: unknown): void {
+    const provenance = this.#driveProvenance;
+    if (provenance) this.#forgetIfGone(error, provenance.id);
     const message = error instanceof Error ? error.message : String(error);
     this.#saveErrorEl.textContent = `Save failed: ${message}`;
     console.error(error);

@@ -32,6 +32,10 @@ export async function downloadPlan(
   return { blob, metadata };
 }
 
+export function toPlanFile(blob: Blob, name: string): File {
+  return new File([blob], name, { type: blob.type || "application/octet-stream" });
+}
+
 /** Moves a plan to the top of Recent and drops cache entries that left the list. */
 export function touchRecentPlan(id: string, name: string): void {
   const files = withRecentFile(loadRecentFiles(), { id, name, lastOpened: Date.now() });

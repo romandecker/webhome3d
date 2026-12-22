@@ -1,8 +1,8 @@
 /**
  * Caches the raw bytes of the last-opened Drive file(s) so a recent plan opens
- * at once (see docs/adr/0015), also with no network — the "last-opened file" half of the PWA shell
- * (app-shell/asset caching is handled separately by the service worker
- * config in vite.config.ts). See docs/adr/0009-google-drive-oauth-and-search.md
+ * at once (see docs/adr/0015), also with no network. This is the "last-opened
+ * file" half of the PWA shell. The service worker config in vite.config.ts
+ * caches the app shell and assets. See docs/adr/0009-google-drive-oauth-and-search.md
  * for why Recent is Drive-only (no equivalent local-file cache is needed).
  *
  * Retention mirrors recentFiles.ts: whatever's cached is pruned down to

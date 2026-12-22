@@ -61,10 +61,10 @@ export class FreshnessNotice extends HTMLElement {
     });
   }
 
-  #showDiscardWarning(discard: () => void): void {
+  #showDiscardWarning(onConfirm: () => void): void {
     this.#show(
       "A reload discards your unsaved edits.",
-      { className: "discard", label: "Discard and reload", run: discard },
+      { className: "discard", label: "Discard and reload", run: onConfirm },
       { className: "keep", label: "Keep my edits", run: () => this.#showNewer() },
     );
   }

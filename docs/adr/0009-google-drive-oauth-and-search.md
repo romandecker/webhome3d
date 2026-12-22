@@ -56,7 +56,9 @@ debugging a third-party embed, the Picker was dropped entirely.
   Drive sits in web storage.
 - **Recent-files list**: up to 10 entries (`id`, `name`, `lastOpened`),
   most-recent-first, in `localStorage` under `webhome3d.recentFiles.v1`
-  (`recentFiles.ts`, same injectable-storage pattern as `settings.ts`). No
+  (`recentFiles.ts`, same injectable-storage pattern as `settings.ts`). An
+  entry also holds the last view
+  ([ADR-0015](./0015-recent-plans-open-from-the-cached-copy-first.md)). No
   thumbnails/`iconUrl` — not worth the complexity for a handful of files.
   Local-file opens are never added to this list.
 - **A dead recent-file entry (Drive returns 404/403) is silently removed**

@@ -3,7 +3,13 @@ import { isGoogleDriveConfigured } from "./googleDriveConfig.ts";
 import { getAccessToken, preloadGoogleIdentityServices } from "./driveAuth.ts";
 import { searchDriveFiles, type DriveSearchResult } from "./driveBrowser.ts";
 import { DriveFileNotFoundError } from "./driveDownload.ts";
-import { downloadPlan, forgetRecentPlan, rememberPlan, touchRecentPlan } from "./drivePlans.ts";
+import {
+  downloadPlan,
+  forgetRecentPlan,
+  rememberPlan,
+  toPlanFile,
+  touchRecentPlan,
+} from "./drivePlans.ts";
 import { checkFreshness, type Freshness } from "./freshness.ts";
 import type { DriveProvenance, FileSelectedDetail } from "./driveProvenance.ts";
 import { getCachedFile } from "./fileCache.ts";
@@ -319,7 +325,7 @@ export class FilePickerScreen extends HTMLElement {
       touchRecentPlan(id, cached.name);
       this.#setStatus(null);
       this.#emitFileSelected(
-        toFile(cached.blob, cached.name),
+        toPlanFile(cached.blob, cached.name),
         provenance,
         checkFreshness(provenance, tokenRequest),
       );
@@ -328,7 +334,7 @@ export class FilePickerScreen extends HTMLElement {
 
     try {
       const { blob, metadata } = await downloadPlan(id, await tokenRequest);
-      const file = toFile(blob, metadata.name);
+      const file = toPlanFile(blob, metadata.name);
       rememberPlan(metadata, blob);
       this.#recentFiles = loadRecentFiles();
       this.#setStatus(null);
@@ -346,7 +352,7 @@ export class FilePickerScreen extends HTMLElement {
       // baseline for it (see docs/adr/0012). Other failures, e.g. a cancelled
       // sign-in, surface below.
       if (cached && isLikelyOffline(error)) {
-        const file = toFile(cached.blob, cached.name);
+        const file = toPlanFile(cached.blob, cached.name);
         this.#setStatus(
           `Opened "${cached.name}" from an offline copy — this may not be the latest version.`,
         );
@@ -399,10 +405,6 @@ customElements.define("file-picker-screen", FilePickerScreen);
 function isLikelyOffline(error: unknown): boolean {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
   return error instanceof TypeError;
-}
-
-function toFile(blob: Blob, name: string): File {
-  return new File([blob], name, { type: blob.type || "application/octet-stream" });
 }
 
 function escapeHtml(text: string): string {

@@ -15,10 +15,12 @@ interface FakeDrive {
   status: number;
   downloads: number;
   uploads: number;
+  /** Holds back the bytes of a download, so a test can act while it runs. */
+  downloadGate: Promise<void>;
 }
 
 async function stubDrive(page: Page): Promise<FakeDrive> {
-  const drive: FakeDrive = { modifiedTime: "2026-01-01T00:00:00.000Z", status: 200, downloads: 0, uploads: 0 };
+  const drive: FakeDrive = { modifiedTime: "2026-01-01T00:00:00.000Z", status: 200, downloads: 0, uploads: 0, downloadGate: Promise.resolve() };
   await page.route("https://accounts.google.com/**", (route) =>
     route.fulfill({ contentType: "text/javascript", body: "" }),
   );
@@ -32,6 +34,7 @@ async function stubDrive(page: Page): Promise<FakeDrive> {
     }
     if (request.url().includes("alt=media")) {
       drive.downloads++;
+      await drive.downloadGate;
       return route.fulfill({ body: PLAN });
     }
     return route.fulfill({ json: { id: "p1", name: "House.sh3d", modifiedTime: drive.modifiedTime } });
@@ -124,7 +127,12 @@ test("offers a reload for a newer version and warns about unsaved edits", async 
   await editPlan(page);
   await page.click(`${NOTICE} .reload`);
   await expect(page.locator(NOTICE)).toContainText("discards your unsaved edits");
+  let release = () => {};
+  drive.downloadGate = new Promise((resolve) => (release = resolve));
   await page.click(`${NOTICE} .discard`);
+  // A Save must not run against a viewer that the reload is about to replace.
+  await expect(page.locator("plan-viewer-screen .viewer__save")).toBeDisabled();
+  release();
 
   await expect(page.locator("plan-viewer-screen .viewer__save")).toBeDisabled();
   await expect(page.locator(STATUS_SELECTOR)).toContainText("Loaded", { timeout: 30_000 });
@@ -167,4 +175,18 @@ test("keeps the plan open when the check fails or the file is gone", async ({ pa
   await expect(page.locator(STATUS_SELECTOR)).toContainText("Loaded");
   await page.click("plan-viewer-screen .viewer__back");
   await expect(page.locator(RECENT_ITEM)).toHaveCount(0);
+});
+
+test("removes a plan from Recent when a reload finds it gone, and keeps it open", async ({ page }) => {
+  const drive = await openedOnce(page);
+  drive.modifiedTime = "2026-02-01T00:00:00.000Z";
+  await openRecent(page);
+  await expect(page.locator(NOTICE)).toContainText("Newer version available");
+
+  drive.status = 404;
+  await page.click(`${NOTICE} .reload`);
+
+  await expect(page.locator(NOTICE)).toContainText("Could not load the newer version");
+  await expect(page.locator(STATUS_SELECTOR)).toContainText("Loaded");
+  expect(await page.evaluate(() => localStorage.getItem("webhome3d.recentFiles.v1"))).toBe("[]");
 });
