@@ -890,8 +890,13 @@ export class PlanViewerScreen extends HTMLElement {
       if (visit !== this.#gardenVisit) return;
       this.#rememberView("garden");
       const failures = view.getStats()?.failures ?? 0;
-      this.#gardenMessageEl.textContent =
-        failures > 0 ? `Garden view could not show parts of the house (${failures}).` : "";
+      const problem = view.getProblem();
+      this.#gardenMessageEl.textContent = [
+        problem,
+        failures > 0 ? `Garden view could not show parts of the house (${failures}).` : null,
+      ]
+        .filter(Boolean)
+        .join(" ");
     } catch (error) {
       console.error(error);
       if (visit !== this.#gardenVisit) return;

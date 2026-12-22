@@ -3,13 +3,17 @@
 > **Status: prototype.** This guide describes the target behaviour and version 1
 > of the garden data format. Update it when the code differs.
 >
-> Built: the walls, rooms and furniture of the plan, a simple light, a flat
-> ground and a walking camera. The camera uses fixed eye height. On a computer,
-> drag to look around. The app can read, check and write garden data, but the
-> scene does not use it. Not built: everything that needs garden data. Also not
-> built: the flat roof, plants, terrain, sky, sun, seasons, movement, map,
-> viewpoints, names, info cards, eye height choice, jump, collision, automatic
-> quality, tap to walk and mouse capture.
+> Built: the house with roof, canopies, solar panels, chimneys and facade
+> colours. Terrain, surfaces, beds, plants, garden objects, fences, lamp bodies
+> and the invented surroundings. Flat ground and a flat roof for plans without
+> garden data. Stage and month in the code of the view. The start position is
+> the first viewpoint. A walking camera at fixed eye height. On a computer, drag
+> to look around.
+>
+> Not built: sky, sun position, shadows, night light, wind, the mower moving,
+> stage and month controls, viewpoint buttons, map, names, info cards, eye height
+> choice, jump, collision, automatic quality, tap to walk, mouse capture and
+> offline use.
 
 Garden view shows a plan as a realistic, walkable scene: the house, the garden,
 the sun and the seasons. It works for every plan. A plan with garden data shows
@@ -46,6 +50,22 @@ Rule: garden data never repeats a position or outline that the plan holds.
 A change of stage or month rebuilds the garden. A change of time only updates
 the light. The scene uses the current plan, including scratch edits. The user
 cannot edit in Garden view, so a rebuild is not necessary while it is open.
+
+The view in the code offers `getStages`, `getStage`, `setStage`, `getMonth`,
+`setMonth`, `getViewpoints`, `goToViewpoint` and `getProblem`. The default is
+the default stage and the present month.
+
+### Rules for plan objects
+
+- A room in the house keeps the floor of the engine. Its ceiling is as high as
+  the lowest full wall at its sides.
+- Rooms outdoors are paint on the ground. They paint in the order of the plan.
+  So a room that a stage hides shows the room below.
+- A wall of 20 cm or lower outdoors marks a line in the plan. It is not shown.
+- Furniture of 2 cm or lower outdoors marks a place in the plan. It is not shown.
+- A road of the plan outside the plot is not shown when the invented street is.
+- The app does not load the model of an object that the garden draws itself.
+- Textures and licences are in the app and in `licenses/`.
 
 ### How the app selects the look of an object
 
