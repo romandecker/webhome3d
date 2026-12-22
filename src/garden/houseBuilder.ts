@@ -166,14 +166,30 @@ export async function buildHouse(
 }
 
 /** Outdoor light shows on glass, so a window looks dark from outside. */
+const GLASS_OUTSIDE = 0.5;
+/** From inside, the garden shows through. */
+const GLASS_INSIDE = 0.06;
+
+/** Darkens the glass of a group and marks it. Copies of a material keep the mark. */
 function darkenGlass(group: THREE.Group): void {
   for (const child of group.children) {
     const material = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
     if (material.opacity >= 1 || material.map) continue;
     material.color.set("#1c2529");
-    material.opacity = 0.5;
+    material.opacity = GLASS_OUTSIDE;
+    material.userData["glass"] = true;
     material.roughness = 0.04;
     material.metalness = 0.3;
+  }
+}
+
+/** Clears the glass for a visitor inside the house, so that the garden shows through. */
+export function setGlass(roots: readonly THREE.Object3D[], inside: boolean): void {
+  for (const root of roots) {
+    root.traverse((object) => {
+      const material = (object as THREE.Mesh).material as THREE.Material | undefined;
+      if (material?.userData?.["glass"]) material.opacity = inside ? GLASS_INSIDE : GLASS_OUTSIDE;
+    });
   }
 }
 

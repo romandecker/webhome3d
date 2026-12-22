@@ -17,6 +17,8 @@ export interface Thing {
   box?: { x: number; y: number; angle: number; width: number; depth: number; bottom: number; top: number };
   /** A thing on the ground. */
   outline?: Point[];
+  /** A bed. A tap on it explains it, but does not walk into it. */
+  bed?: boolean;
 }
 
 export function thingsOf(site: Site, stage: StageSite, plants: Map<string, FullPlant>): Thing[] {
@@ -36,6 +38,7 @@ export function thingsOf(site: Site, stage: StageSite, plants: Map<string, FullP
       height: stage.groundAt(...at) + (ground.kind === "bed" ? 90 : 50),
       label: true,
       outline: room.points,
+      bed: ground.kind === "bed",
     });
   }
 

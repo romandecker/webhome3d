@@ -81,6 +81,15 @@ describe("motion", () => {
     expect(motion.eye()).toBe(166);
   });
 
+  it("keeps the view from above inside the walking area", () => {
+    const motion = createMotion();
+    const fenced = { ...open, limit: (_: unknown, to: [number, number]): [number, number] => [to[0], Math.max(to[1], -100)] };
+    motion.teleport({ x: 0, z: 0, yaw: 0, pitch: -1, height: 2000 }, fenced);
+
+    run(motion, forward, 2, fenced);
+    expect(motion.pose().z).toBe(-100);
+  });
+
   it("limits the height of the view from above", () => {
     const motion = createMotion();
     motion.teleport({ x: 0, z: 0, yaw: 0, pitch: -1, height: 2000 }, open);

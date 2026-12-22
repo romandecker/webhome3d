@@ -112,6 +112,8 @@ export function attachWalkControls(
 
   const down = (event: PointerEvent, onStick: boolean): void => {
     event.preventDefault();
+    // Keys go to the picture again, after a slider or a stage switch had them.
+    element.focus({ preventScroll: true });
     if (captured()) {
       if (event.button === 0) handlers.inspect();
       return;

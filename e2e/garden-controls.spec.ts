@@ -227,6 +227,17 @@ test.describe("with mouse and keyboard", () => {
     await page.keyboard.press("Digit1");
     await expect.poll(async () => (await read(page)).pose.x).toBeCloseTo(500, -1);
 
+    // The keys work again after a control had the focus.
+    await page.getByRole("radio", { name: "Move-in" }).check();
+    const picture = (await page.locator(CANVAS).boundingBox())!;
+    await page.mouse.move(picture.x + picture.width / 2, picture.y + picture.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(picture.x + picture.width / 2 + 40, picture.y + picture.height / 2);
+    await page.mouse.up();
+    await page.keyboard.press("Digit2");
+    await expect.poll(async () => (await read(page)).pose.x).toBeCloseTo(1400, -1);
+    await page.keyboard.press("Digit1");
+
     const names = page.getByRole("button", { name: "Names" });
     await page.keyboard.press("KeyN");
     await expect(names).toHaveAttribute("aria-pressed", "true");

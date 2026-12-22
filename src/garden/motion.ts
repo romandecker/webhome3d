@@ -10,6 +10,8 @@ export interface MotionInput extends WalkInput {
 export interface MotionWorld {
   /** The place after a step, with walls and objects in the way. */
   move(from: Point, to: Point): Point;
+  /** The place after a step of the view from above, which only the edge of the area stops. */
+  limit?(from: Point, to: Point): Point;
   groundAt(x: number, y: number): number;
   /** Eye height above the floor, in cm. */
   eyeHeight: number;
@@ -95,7 +97,8 @@ export function createMotion() {
 
       if (dx !== 0 || dz !== 0) {
         const to: Point = [pose.x + dx, pose.z + dz];
-        const [x, z] = flying ? to : world.move([pose.x, pose.z], to);
+        const from: Point = [pose.x, pose.z];
+        const [x, z] = flying ? (world.limit?.(from, to) ?? to) : world.move(from, to);
         // Something stops the walk to the tapped place.
         if (target && Math.hypot(x - pose.x, z - pose.z) < 0.2) target = null;
         pose.x = x;

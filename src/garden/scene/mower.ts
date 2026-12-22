@@ -23,3 +23,10 @@ export function buildMower(kit: Kit): THREE.Group {
   });
   return result;
 }
+
+/** The materials are those of the kit, so only the shapes are its own. */
+export function disposeMower(body: THREE.Group): void {
+  body.traverse((object) => {
+    if (object instanceof THREE.Mesh) object.geometry.dispose();
+  });
+}

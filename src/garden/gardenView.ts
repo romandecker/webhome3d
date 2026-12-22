@@ -7,17 +7,18 @@ import type { Home } from "sweethome3dts/SweetHome3D";
 import type { Stage, Viewpoint } from "./gardenData.ts";
 import { readGardenData } from "./gardenProperty.ts";
 import { boundsOf, isInside, seededRandom } from "./geometry.ts";
-import { buildHouse, type House, type HouseSelection, type Part } from "./houseBuilder.ts";
+import { buildHouse, setGlass, type House, type HouseSelection, type Part } from "./houseBuilder.ts";
 import { createMotion, type MotionWorld } from "./motion.ts";
 import { stepMower, type Mower } from "./mower.ts";
 import { readPlanModel, type PlanModel } from "./planModel.ts";
 import { plantsOf } from "./plants.ts";
+import type { Point } from "./gardenData.ts";
 import { createQualityGovernor, type Quality } from "./quality.ts";
 import { createDaylight, type Daylight } from "./scene/daylight.ts";
 import { buildGarden, castShadows, type GardenScene } from "./scene/gardenScene.ts";
 import { Kit, M } from "./scene/kit.ts";
 import { mergeByLook, type Merged } from "./scene/merge.ts";
-import { buildMower } from "./scene/mower.ts";
+import { buildMower, disposeMower } from "./scene/mower.ts";
 import { TreeModels } from "./scene/trees.ts";
 import { disposeTextures, loadTextures, type Textures } from "./scene/textures.ts";
 import { stageWorld, type StageWorld } from "./stageWorld.ts";
@@ -151,12 +152,13 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
 
   const area = boundsOf(site.boundary);
   const motion = createMotion();
+  const limit = (from: Point, [x, z]: Point): Point => {
+    const limited = limitTo(area, { x: from[0], z: from[1], yaw: 0, pitch: 0 }, { x, z, yaw: 0, pitch: 0 });
+    return [limited.x, limited.z];
+  };
   const motionWorld: MotionWorld = {
-    move: (from, to) => {
-      const [x, z] = worldOf(stageId).obstacles.move(from, to);
-      const limited = limitTo(area, { x: from[0], z: from[1], yaw: 0, pitch: 0 }, { x, z, yaw: 0, pitch: 0 });
-      return [limited.x, limited.z];
-    },
+    move: (from, to) => limit(from, worldOf(stageId).obstacles.move(from, to)),
+    limit,
     groundAt: (x, y) => siteOf(stageId).groundAt(x, y),
     get eyeHeight() {
       return child ? CHILD_EYE_HEIGHT_CM : EYE_HEIGHT_CM;
@@ -311,7 +313,7 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
       const [x, y] = world.obstacles.nearestFree(...hit.ground);
       motion.land(x, y, motionWorld);
       overlay.setTip("");
-    } else if (!onlyInfo && !hit.thing?.outline) motion.walkTo(...hit.ground);
+    } else if (!onlyInfo && !hit.thing?.bed) motion.walkTo(...hit.ground);
     invalidate();
   };
 
@@ -364,7 +366,10 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
       scene.remove(arranged.group);
       arranged.dispose();
     }
-    if (mower) scene.remove(mower.body);
+    if (mower) {
+      scene.remove(mower.body);
+      disposeMower(mower.body);
+    }
     kit?.dispose();
     kit = new Kit(textures);
     const current = siteOf(stageId);
@@ -430,6 +435,8 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
     camera.rotation.set(pose.pitch, pose.yaw, 0);
     garden.ground.follow(camera.position);
     daylight.follow(camera.position);
+    const indoors = site.buildings.some((building) => isInside(building, pose.x, pose.z));
+    if (house && arranged) setGlass([house.fixed.group, arranged.group], indoors);
     const withShadows = renderer.shadowMap.needsUpdate;
     renderer.render(scene, camera);
     const { calls, triangles } = renderer.info.render;
@@ -577,6 +584,7 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
       resizeObserver.disconnect();
       controls.dispose();
       overlay.dispose();
+      if (mower) disposeMower(mower.body);
       garden?.dispose();
       arranged?.dispose();
       house?.dispose();
