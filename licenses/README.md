@@ -4,7 +4,6 @@
 | --- | --- | --- | --- |
 | three.js | npm package | https://threejs.org | MIT, `three.txt` |
 | ez-tree 1.1.0 | `src/garden/ezTree/ez-tree.js` | https://github.com/dgreenheck/ez-tree, without the textures | MIT, `ez-tree.txt` |
-| Figtree font | npm package `@fontsource-variable/figtree` | https://github.com/erikdkennedy/figtree | OFL 1.1, `figtree.txt` |
 | Sky and cloud shader | part of three.js (`examples/jsm/objects/Sky.js`) | https://threejs.org | MIT, `three.txt` |
 | `leaf-ash.png`, `leaf-aspen.png` | `src/garden/assets/` | Leaf textures of ez-tree, changed to grey | MIT, `ez-tree.txt` |
 | `bark.jpg` | `src/garden/assets/` | Poly Haven `bark_brown_02`, taken from ez-tree | CC0 |

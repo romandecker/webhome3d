@@ -2,8 +2,6 @@
  * The controls of Garden view, as HTML over the picture. Names and texts come
  * from the plan and the garden data, so they are always set as text.
  */
-import figtreeExt from "@fontsource-variable/figtree/files/figtree-latin-ext-wght-normal.woff2";
-import figtree from "@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2";
 import type { Stage, Viewpoint } from "../gardenData.ts";
 import { overlayCss } from "./overlayCss.ts";
 
@@ -45,7 +43,7 @@ export function createOverlay(container: HTMLElement, options: OverlayOptions, h
   const root = element("div", "gv");
   root.classList.toggle("gv--touch", options.touch);
   const style = element("style");
-  style.textContent = overlayCss(figtree, figtreeExt);
+  style.textContent = overlayCss();
   root.append(style);
 
   const button = (className: string, text: string, onClick?: () => void): HTMLButtonElement => {

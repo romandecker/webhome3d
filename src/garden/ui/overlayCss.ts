@@ -1,36 +1,16 @@
-/** Styles of the Garden view controls. All rules start with `.gv`. */
-export function overlayCss(font: string, fontExt: string): string {
+/** Styles of the Garden view controls. All rules start with `.gv`. Colours and font: src/app/theme.css. */
+export function overlayCss(): string {
   return `
-@font-face {
-  font-family: "Garden Figtree";
-  src: url("${font}") format("woff2");
-  font-weight: 300 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Garden Figtree";
-  src: url("${fontExt}") format("woff2");
-  font-weight: 300 900;
-  font-display: swap;
-  unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+2C60-2C7F, U+A720-A7FF;
-}
 .gv {
-  --field: light-dark(#fbfaf5, #1b221c);
-  --ink: light-dark(#1f2a20, #eef1e8);
-  --soft: light-dark(#566253, #aab5a5);
-  --line: light-dark(#d9dccf, #3a453a);
-  --green: light-dark(#2f6b3a, #8cc97d);
-  --on-green: light-dark(#fff, #10200f);
   --left: max(12px, env(safe-area-inset-left));
   --right: max(12px, env(safe-area-inset-right));
   --below: max(10px, env(safe-area-inset-bottom));
-  color-scheme: light dark;
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
   color: var(--ink);
-  font: 500 16px/1.4 "Garden Figtree", system-ui, sans-serif;
+  font: 500 16px/1.4 var(--font);
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
