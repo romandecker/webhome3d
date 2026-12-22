@@ -2,6 +2,7 @@ import { DefaultUserPreferences } from "sweethome3dts/UserPreferences";
 import { URLContent, HomeURLContent } from "sweethome3dts/URLContent";
 import { ModelManager } from "sweethome3dts/ModelManager";
 import { Wall3D } from "sweethome3dts/Wall3D";
+import { HomeXMLHandler, type SaxAttributes } from "sweethome3dts/SweetHome3D";
 
 /**
  * Upstream gap workaround, applied once as a side effect.
@@ -86,3 +87,22 @@ class FixedDoorOrWindowArea {
 }
 (Wall3D as unknown as { DoorOrWindowArea: unknown }).DoorOrWindowArea =
   FixedDoorOrWindowArea;
+
+/**
+ * Upstream bug: HomeXMLHandler.startElement decodes only the first `&quot;`,
+ * `&lt;`, `&gt;` and `&amp;` of each attribute. The next Save then writes the
+ * rest as literal text. This damages JSON, for example the garden data, and
+ * names with two quotes. The SAX parser leaves exactly these four entities
+ * as they are, so decode all of them in one pass.
+ */
+const ENTITIES: Record<string, string> = { quot: '"', lt: "<", gt: ">", amp: "&" };
+const startElement = HomeXMLHandler.prototype.startElement;
+HomeXMLHandler.prototype.startElement = function (uri, localName, name, attributes: SaxAttributes) {
+  startElement.call(this, uri, localName, name, attributes);
+  const decoded = this.attributes[this.attributes.length - 1]!;
+  for (let i = 0; i < attributes.getLength(); i++) {
+    decoded[attributes.getQName(i)] = attributes
+      .getValue(i)
+      .replace(/&(quot|lt|gt|amp);/g, (_, entity: string) => ENTITIES[entity]!);
+  }
+};

@@ -45,6 +45,7 @@ declare module "sweethome3dts/SweetHome3D" {
   }
 
   export class Wall {
+    getId(): string;
     getLevel(): Level | null;
     getLeftSideTexture(): HomeTexture | null;
     getRightSideTexture(): HomeTexture | null;
@@ -112,6 +113,7 @@ declare module "sweethome3dts/SweetHome3D" {
   }
 
   export class Room {
+    getId(): string;
     getLevel(): Level | null;
     getFloorTexture(): HomeTexture | null;
     getCeilingTexture(): HomeTexture | null;
@@ -140,6 +142,7 @@ declare module "sweethome3dts/SweetHome3D" {
   }
 
   export class HomePieceOfFurniture {
+    getId(): string;
     getLevel(): Level | null;
     isVisible(): boolean;
     getModel(): Content;
@@ -197,7 +200,21 @@ declare module "sweethome3dts/SweetHome3D" {
     selectionChanged(event: SelectionEvent): void;
   }
 
+  export interface SaxAttributes {
+    getLength(): number;
+    getQName(index: number): string;
+    getValue(index: number): string;
+  }
+
+  // Declared only for the parser fix in vendorGlobalCompat.ts.
+  export class HomeXMLHandler {
+    attributes: Record<string, string>[];
+    startElement(uri: string, localName: string, name: string, attributes: SaxAttributes): void;
+  }
+
   export class Home {
+    getProperty(name: string): string | null;
+    setProperty(name: string, value: string | null): void;
     getLevels(): Level[];
     getSelectedLevel(): Level;
     setSelectedLevel(level: Level): void;
