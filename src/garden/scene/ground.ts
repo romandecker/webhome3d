@@ -108,6 +108,9 @@ export function buildGround(kit: Kit, input: GroundInput): Ground {
     areas.push({ outline: [at(-6000, 6), at(length + 6000, 6), at(length + 6000, 590), at(-6000, 590)], paint: "built" });
   }
   const masks = paintMasks(kit, field, areas);
+  // The joints of the slabs start at a corner of the first slab area.
+  const slabs = areas.find((area) => area.paint === "slabs")?.outline;
+  const corner = slabs ? boundsOf(slabs) : null;
 
   const month = Math.min(12, Math.max(1, Math.round(input.month))) - 1;
   const lawnColor = { value: daylit(LAWN[month]!) };
@@ -121,6 +124,7 @@ export function buildGround(kit: Kit, input: GroundInput): Ground {
     uField: { value: new THREE.Vector4(field.x * M, field.y * M, field.w * M, field.h * M) },
     uLawn: lawnColor,
     uMeadow: meadowColor,
+    uSlabAt: { value: new THREE.Vector2((corner?.minX ?? 0) * M, (corner?.minY ?? 0) * M) },
   };
 
   const material = groundMaterial(kit, shared);
@@ -222,6 +226,7 @@ function groundMaterial(kit: Kit, shared: Shared): THREE.Material {
         uniform sampler2D tLawn, tMulch, tGravel, tCrushed, tPaving, tSlabs, tConcrete, tTiles;
         uniform vec4 uField;
         uniform vec3 uLawn, uMeadow;
+        uniform vec2 uSlabAt;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
         float noise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -252,7 +257,7 @@ function groundMaterial(kit: Kit, shared: Shared): THREE.Material {
               + a.g * texture2D(tGravel, w * 0.8).rgb * 1.35
               + a.b * texture2D(tCrushed, w * 0.7).rgb * 1.9
               + b.r * texture2D(tPaving, w * 0.5555).rgb
-              + b.g * texture2D(tSlabs, w * 0.8333).rgb
+              + b.g * texture2D(tSlabs, (w - uSlabAt) * 0.8333).rgb
               + (b.b + c.g) * texture2D(tConcrete, w * 0.3).rgb
               + c.r * texture2D(tTiles, w * 0.8333).rgb;
             ground = mix(ground, cover / total, clamp(total, 0.0, 1.0));

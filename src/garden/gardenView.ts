@@ -14,7 +14,7 @@ import { Kit, M } from "./scene/kit.ts";
 import { mergeByLook, type Merged } from "./scene/merge.ts";
 import { TreeModels } from "./scene/trees.ts";
 import { disposeTextures, loadTextures, type Textures } from "./scene/textures.ts";
-import { createSite, MARKING_WALL_HEIGHT, standsOnGround, stageSite, type Site, type StageSite } from "./site.ts";
+import { BUILDING_WALL_HEIGHT, createSite, MARKING_WALL_HEIGHT, standsOnGround, stageSite, type Site, type StageSite } from "./site.ts";
 import {
   EYE_HEIGHT_CM,
   fieldOfView,
@@ -87,7 +87,8 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
   const plan = readPlanModel(home);
   const site = createSite(plan, data);
   const stages = data?.stages ?? [];
-  let stageId = data?.defaultStage ?? stages[0]?.id ?? "";
+  const wanted = stages.find((stage) => stage.id === data?.defaultStage) ?? stages[0];
+  let stageId = wanted?.id ?? "";
   let month = new Date().getMonth() + 1;
   const stageSites = new Map<string, StageSite>();
   const siteOf = (id: string): StageSite => {
@@ -115,6 +116,7 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
   camera.rotation.order = "YXZ";
 
   let pose: Pose = { x: 0, z: 0, yaw: 0, pitch: 0 };
+  const area = boundsOf(site.boundary);
   let stats: GardenViewStats | null = null;
   let dirty = true;
   const invalidate = (): void => {
@@ -177,7 +179,7 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
     lastTime = time;
     const input = controls.input();
     if (input.forward !== 0 || input.strafe !== 0) {
-      pose = walk(pose, input, seconds);
+      pose = limitTo(area, pose, walk(pose, input, seconds));
       dirty = true;
     }
     // Draw only on change, to save the battery of a phone.
@@ -278,6 +280,16 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
   };
 }
 
+/** How far the walk goes beyond the plot, in cm. */
+const WALK_MARGIN = 2000;
+
+/** Stops a step at the edge of the walking area. A start outside it stays free to come back. */
+function limitTo(area: ReturnType<typeof boundsOf>, from: Pose, to: Pose): Pose {
+  const clamp = (value: number, before: number, low: number, high: number): number =>
+    Math.min(Math.max(value, Math.min(before, low - WALK_MARGIN)), Math.max(before, high + WALK_MARGIN));
+  return { ...to, x: clamp(to.x, from.x, area.minX, area.maxX), z: clamp(to.z, from.z, area.minY, area.maxY) };
+}
+
 /** A pale gradient. The real sky comes later. */
 function skyTexture(): THREE.Texture {
   const canvas = document.createElement("canvas");
@@ -300,7 +312,13 @@ function skyTexture(): THREE.Texture {
  * garden draws itself are not in the list, so their models do not load.
  */
 function selectHouse(plan: PlanModel, site: Site, stages: StageSite[], home: Home): HouseSelection {
-  const selection: HouseSelection = { walls: new Map(), rooms: new Map(), pieces: new Map(), facades: new Map() };
+  const selection: HouseSelection = {
+    walls: new Map(),
+    rooms: new Map(),
+    openRooms: new Set(),
+    pieces: new Map(),
+    facades: new Map(),
+  };
   const partOf = (uses: boolean[], movable: boolean): Part | null =>
     !uses.includes(true) ? null : movable || uses.includes(false) ? "movable" : "static";
 
@@ -311,7 +329,7 @@ function selectHouse(plan: PlanModel, site: Site, stages: StageSite[], home: Hom
     const outside = outdoors(...middle) && outdoors(...wall.start) && outdoors(...wall.end);
     if (outside && wall.height <= MARKING_WALL_HEIGHT) continue;
     // A low wall outside follows the terrain.
-    selection.walls.set(wall.id, outside && wall.height < 150 ? "movable" : "static");
+    selection.walls.set(wall.id, outside && wall.height < BUILDING_WALL_HEIGHT ? "movable" : "static");
     const color = facades.find((facade) => facade.walls.includes(wall.id))?.color;
     const points = home.getWalls().find((own) => own.getId() === wall.id)?.getPoints();
     if (!color || !points) continue;
@@ -328,6 +346,8 @@ function selectHouse(plan: PlanModel, site: Site, stages: StageSite[], home: Hom
     const uses = stages.map((stage) => ["indoor", "floor"].includes(stage.grounds.get(room.id)!.kind));
     const part = partOf(uses, false);
     if (part) selection.rooms.set(room.id, part);
+    // A floor outdoors gets no ceiling.
+    if (stages.every((stage) => stage.grounds.get(room.id)!.kind !== "indoor")) selection.openRooms.add(room.id);
   }
   for (const piece of plan.pieces) {
     const uses = stages.map((stage) => stage.looks.get(piece.id)!.kind === "model");
@@ -343,6 +363,8 @@ function selectHouse(plan: PlanModel, site: Site, stages: StageSite[], home: Hom
 function roadBesideStreet(site: Site, piece: PlanModel["pieces"][number]): boolean {
   return (
     site.data?.site?.surroundings === true &&
+    site.data.site.boundary !== undefined &&
+    site.data.site.streetEdge !== undefined &&
     /\broad\b|route|stra(ß|ss)e/i.test(`${piece.name} ${piece.catalogId ?? ""}`) &&
     !isInside(site.boundary, piece.x, piece.y)
   );

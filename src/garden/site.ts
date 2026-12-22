@@ -13,13 +13,13 @@ import { createTerrain, type Height, type TerrainInput } from "./terrain.ts";
 /** Lower walls mark lines in the plan, for example the plot boundary. */
 export const MARKING_WALL_HEIGHT = 20;
 /** Lower walls are not walls of a building. */
-const BUILDING_WALL_HEIGHT = 150;
+export const BUILDING_WALL_HEIGHT = 150;
 /** Space around the plan if the garden data has no plot. */
 const PLOT_MARGIN = 500;
 /** Furniture below this height above the floor stands on the ground. */
 const ON_GROUND = 5;
 /** Levels up to this elevation are the ground floor. */
-const GROUND_FLOOR = 10;
+export const GROUND_FLOOR = 10;
 
 export interface Roof {
   outline: Point[];

@@ -4,7 +4,7 @@ import { layoutBed } from "../bedLayout.ts";
 import { isInStage, type Point } from "../gardenData.ts";
 import { hashText, seededRandom } from "../geometry.ts";
 import { plantsOf, type FullPlant } from "../plants.ts";
-import type { Site, StageSite } from "../site.ts";
+import { GROUND_FLOOR, type Site, type StageSite } from "../site.ts";
 import { buildFence, buildLamp } from "./fences.ts";
 import { buildGround, type Ground, type PaintedArea } from "./ground.ts";
 import { buildCanopy, buildChimney, buildRoof, buildSolarPanels, roofTopAt } from "./house.ts";
@@ -81,8 +81,9 @@ export function buildGarden(
       for (const spot of spots) {
         const plant = plants.get(spot.plant)!;
         const [x, y, z] = [spot.x * M, terrain(spot.x, spot.y) * M, spot.y * M];
-        if (plant.form === "shrub") {
+        if (plant.form === "shrub" || plant.form === "tree") {
           placeWoody(spot.plant, {
+            growth: spot.scale,
             x, y: y - 0.03, z, rotation: spot.rotation, scaleX: spot.scale, scaleY: spot.scale, scaleZ: spot.scale,
           });
         } else place(spot.plant, x, y, z, spot.rotation, spot.scale);
@@ -93,7 +94,8 @@ export function buildGarden(
   // ---------- Plants and garden objects of the plan ----------
   for (const piece of plan.pieces) {
     const look = stage.looks.get(piece.id)!;
-    const ground = piece.levelElevation + (piece.elevation < 5 ? groundAt(piece.x, piece.y) : 0);
+    const onGround = piece.elevation < 5 && piece.levelElevation <= GROUND_FLOOR;
+    const ground = piece.levelElevation + (onGround ? groundAt(piece.x, piece.y) : 0);
     const base = (ground + (piece.elevation < 5 ? 0 : piece.elevation)) * M;
     if (look.kind === "plant") {
       const plant = plants.get(look.species) ?? plants.get("tree")!;
@@ -102,7 +104,7 @@ export function buildGarden(
       const scaleY = (piece.height / plant.height) * look.scale;
       if (plant.form === "tree" || plant.form === "shrub") {
         placeWoody(plants.has(look.species) ? look.species : "tree", {
-          x: piece.x * M, y: base - 0.03, z: piece.y * M, rotation: -piece.angle, scaleX, scaleY, scaleZ: scaleX,
+          growth: look.scale, x: piece.x * M, y: base - 0.03, z: piece.y * M, rotation: -piece.angle, scaleX, scaleY, scaleZ: scaleX,
         });
         if (plant.form === "tree" && stage.isOutdoors(piece.x, piece.y)) {
           areas.push({ outline: circle(piece.x, piece.y, 30 + 60 * look.scale), paint: "mulch" });
@@ -147,7 +149,9 @@ export function buildGarden(
   for (const canopy of house?.canopies ?? []) solid.add(buildCanopy(kit, canopy));
   for (const panels of house?.solarPanels ?? []) {
     const [x, y] = panels.outline[0] ?? [0, 0];
-    result.add(buildSolarPanels(kit, panels, roofTopAt(site.roofs, x + 50, y + 50)));
+    const modules = buildSolarPanels(kit, panels, roofTopAt(site.roofs, x + 50, y + 50));
+    kit.own(modules.geometry);
+    result.add(modules);
   }
   for (const chimney of house?.chimneys ?? []) {
     solid.add(buildChimney(kit, chimney, roofTopAt(site.roofs, chimney.x, chimney.y)));

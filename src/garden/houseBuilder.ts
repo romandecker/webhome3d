@@ -32,6 +32,8 @@ export type Part = "static" | "movable";
 export interface HouseSelection {
   walls: Map<string, Part>;
   rooms: Map<string, Part>;
+  /** Rooms that are built without a ceiling. */
+  openRooms: Set<string>;
   pieces: Map<string, Part>;
   /** The outer side of a facade wall, and its colour #rrggbb. */
   facades: Map<string, { side: "left" | "right"; color: string }>;
@@ -93,7 +95,7 @@ export async function buildHouse(
       part: selection.rooms.get(room.getId())!,
       facade: false,
       glazed: false,
-      create: () => new Room3D(room, home, null, false, true),
+      create: () => new Room3D(room, home, null, selection.openRooms.has(room.getId()), true),
       // The engine applies the wall transparency to floors and ceilings too.
       options: { opaque: true },
     })),
@@ -110,6 +112,7 @@ export async function buildHouse(
   const glazing = new SceneConverter(onTextureChange);
   const facades = new SceneConverter(onTextureChange);
   const movable = new Map<string, THREE.Group>();
+  const facadeColors = new Set([...selection.facades.values()].map((f) => f.color.toLowerCase()));
   let failures = 0;
   let next = 0;
   while (next < jobs.length) {
@@ -131,6 +134,7 @@ export async function buildHouse(
           converter.add(job.create(), job.options);
           if (job.part === "movable") {
             const group = inMetres(converter.build());
+            if (job.facade) addPlaster(group, plaster, facadeColors);
             if (job.glazed) darkenGlass(group);
             movable.set(job.id, group);
           }
@@ -143,7 +147,7 @@ export async function buildHouse(
   }
 
   const facadeGroup = inMetres(facades.build());
-  addPlaster(facadeGroup, plaster, new Set([...selection.facades.values()].map((f) => f.color.toLowerCase())));
+  addPlaster(facadeGroup, plaster, facadeColors);
   const fixedGroup = inMetres(fixed.build());
   const glazingGroup = inMetres(glazing.build());
   darkenGlass(glazingGroup);

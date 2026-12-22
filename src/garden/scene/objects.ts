@@ -395,7 +395,7 @@ const BUILDERS: Record<ObjectType, Build> = {
 };
 
 /** These types have one shape. It is fitted to the size of the plan object. */
-const FITTED: ObjectType[] = ["diningTable", "lounge", "car"];
+const FITTED: ObjectType[] = ["diningTable", "lounge", "car", "heatPump", "mowerStation"];
 
 export function buildObject(kit: Kit, type: ObjectType, size: ObjectSize): BuiltObject {
   const built = BUILDERS[type](kit, size);

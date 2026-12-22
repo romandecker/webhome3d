@@ -57,6 +57,8 @@ export interface Placement {
   scaleX: number;
   scaleY: number;
   scaleZ: number;
+  /** Share of the full size that the data asks for. Young plants bear no fruit. */
+  growth?: number;
 }
 
 interface Model {
@@ -283,7 +285,7 @@ export function addWoody(
   if (plant.flowerColor && inMonths(month, plant.flowerMonths)) {
     scatter(parts.blossomShape, parts.blossom, plant.form === "tree" ? 1800 : 300, 0.16, plant.flowerColor);
   }
-  const bears = places.some((place) => place.scaleY > 0.7);
+  const bears = places.some((place) => (place.growth ?? 1) > 0.7);
   if (bears && plant.fruitColor && inMonths(month, plant.fruitMonths)) {
     scatter(parts.fruitShape, parts.fruit, 150, 0.12, plant.fruitColor);
   }

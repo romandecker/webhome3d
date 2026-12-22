@@ -49,8 +49,8 @@ export function layoutBed(bed: Bed, plants: ReadonlyMap<string, FullPlant>): Pla
         const distance = Math.hypot(other.x - x, other.y - y);
         if (distance < nearest) [near, nearest] = [other.plant, distance];
       }
-      const group = near !== undefined && random() < 0.72 && pool.includes(near);
-      const name = group ? near! : pool[Math.floor(random() * pool.length)]!;
+      const joins = near !== undefined && random() < 0.72 && pool.includes(near);
+      const name = joins ? near! : pool[Math.floor(random() * pool.length)]!;
       const plant = plants.get(name)!;
       const shrub = plant.form === "shrub";
       const radius = ((plant.width / 2) * (shrub ? 0.8 : 0.92)) / (bed.density || 1);
