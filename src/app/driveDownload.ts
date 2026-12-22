@@ -55,6 +55,9 @@ export async function assertOkDriveResponse(
     if (operation !== "upload") throw new DriveFileNotFoundError(fileId);
     throw new Error(`${failure}: you do not have permission to change this file.`);
   }
+  if (reason === "storageQuotaExceeded") {
+    throw new Error(`${failure}: your Google Drive storage is full.`);
+  }
   if (reason !== undefined && LIMIT_REASONS.has(reason)) {
     throw new Error(`${failure}: the rate or quota limit was reached. Try again later.`);
   }

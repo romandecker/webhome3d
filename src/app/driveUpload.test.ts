@@ -59,7 +59,7 @@ describe("uploadDriveFile", () => {
     expect(String(error)).toContain("you do not have permission to change this file");
   });
 
-  it.each(["userRateLimitExceeded", "storageQuotaExceeded", "somethingNew"])(
+  it.each(["userRateLimitExceeded", "somethingNew"])(
     "does not report a 403 %s as a missing file",
     async (reason) => {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(driveError(403, reason)));
@@ -72,6 +72,17 @@ describe("uploadDriveFile", () => {
       expect(String(error)).toContain("Google Drive upload failed");
     },
   );
+
+  it("says that the Drive storage is full", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(driveError(403, "storageQuotaExceeded")));
+
+    const error = await uploadDriveFile("file-1", new Blob(), "token-abc").catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).not.toBeInstanceOf(DriveFileNotFoundError);
+    expect(String(error)).toContain("your Google Drive storage is full");
+  });
 
   it("throws a generic Error on other failures", async () => {
     vi.stubGlobal(
