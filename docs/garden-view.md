@@ -49,7 +49,8 @@ The view in the code offers `getStages`, `getStage`, `setStage`, `getMonth`,
 `setPose`, `getEyeHeight`, `getMower`, `getStats` and `getProblem`.
 
 At the start, the view shows the default stage, the present month and the time
-16:30. In winter, this time is at dusk or after sunset. The visitor stands at
+16:30. In winter, it starts earlier in the afternoon, so that the garden has
+daylight. The visitor stands at
 the first viewpoint. The month and time sliders change this.
 
 ### Sun and time

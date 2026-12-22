@@ -22,7 +22,7 @@ import { buildMower, disposeMower } from "./scene/mower.ts";
 import { TreeModels } from "./scene/trees.ts";
 import { disposeTextures, loadTextures, type Textures } from "./scene/textures.ts";
 import { stageWorld, type StageWorld } from "./stageWorld.ts";
-import { utcOffsetHours } from "./sun.ts";
+import { startHour, utcOffsetHours } from "./sun.ts";
 import { hitThing, placeLabels, type Thing } from "./things.ts";
 import { mapFrame, paintMap } from "./ui/map.ts";
 import { createOverlay } from "./ui/overlay.ts";
@@ -90,8 +90,6 @@ export interface GardenView {
 
 /** Furniture that is flatter than this marks a place in the plan. In cm. */
 const MARKING_PIECE_HEIGHT = 2;
-/** The time at start, as in the original viewer. */
-const START_HOUR = 16.5;
 const CHILD_EYE_HEIGHT_CM = 100;
 /** A month from the slider waits this long, so that a drag stays smooth. */
 const MONTH_DELAY_MS = 160;
@@ -158,7 +156,10 @@ export function openGardenView(
   const wanted = stages.find((stage) => stage.id === data?.defaultStage) ?? stages[0];
   let stageId = wanted?.id ?? "";
   let month = new Date().getMonth() + 1;
-  let hour = START_HOUR;
+  const compass = home.getCompass();
+  const utcOffset = (): number =>
+    utcOffsetHours(compass.getTimeZone(), month, new Date().getFullYear(), compass.getLongitude());
+  let hour = startHour(month, compass.getLatitude(), compass.getLongitude(), utcOffset());
   let child = false;
   const stageSites = new Map<string, StageSite>();
   const siteOf = (id: string): StageSite => {
@@ -310,17 +311,15 @@ export function openGardenView(
   if (restore) overlay.restore(restore);
 
   // ---------- Time and light ----------
-  const compass = home.getCompass();
   const setTime = (): void => {
     if (!daylight) return;
-    const longitude = compass.getLongitude();
     daylight.setTime({
       month,
       hour,
       latitude: compass.getLatitude(),
-      longitude,
+      longitude: compass.getLongitude(),
       northDirection: plan.northDirection,
-      utcOffset: utcOffsetHours(compass.getTimeZone(), month, new Date().getFullYear(), longitude),
+      utcOffset: utcOffset(),
     });
     garden?.setNight(daylight.night());
     invalidate();

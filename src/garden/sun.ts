@@ -60,6 +60,18 @@ export function utcOffsetHours(timeZone: string, month: number, year: number, lo
   }
 }
 
+/** The time at start, as in the original viewer. */
+const USUAL_START_HOUR = 16.5;
+/** The view starts with the sun at least this high, so that it does not open in the dark. */
+const START_ELEVATION = 8 * RAD;
+
+/** The time at start: 16:30, or the last half hour before it with enough daylight, but not before noon. */
+export function startHour(month: number, latitude: number, longitude: number, utcOffset: number): number {
+  let hour = USUAL_START_HOUR;
+  while (hour > 12 && sunPosition(month, hour, latitude, longitude, utcOffset).elevation < START_ELEVATION) hour -= 0.5;
+  return hour;
+}
+
 /** A unit vector towards the sun in the scene: x right, y up, z down the plan. */
 export function sunDirection({ elevation, azimuth }: SunPosition, northDirection: number): [number, number, number] {
   const a = azimuth + northDirection;
