@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDriveFile, uploadDriveFile } from "./driveUpload.ts";
 import { DriveFileNotFoundError } from "./driveDownload.ts";
+import { driveError } from "./driveTestResponses.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -44,16 +45,33 @@ describe("uploadDriveFile", () => {
     );
   });
 
-  it("throws DriveFileNotFoundError on 403", async () => {
+  it("says that a read-only file cannot be changed, and does not report it as missing", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({ ok: false, status: 403, statusText: "Forbidden" }),
+      vi.fn().mockResolvedValue(driveError(403, "insufficientFilePermissions")),
     );
 
-    await expect(uploadDriveFile("file-1", new Blob(), "token-abc")).rejects.toBeInstanceOf(
-      DriveFileNotFoundError,
+    const error = await uploadDriveFile("file-1", new Blob(), "token-abc").catch(
+      (e: unknown) => e,
     );
+
+    expect(error).not.toBeInstanceOf(DriveFileNotFoundError);
+    expect(String(error)).toContain("you do not have permission to change this file");
   });
+
+  it.each(["userRateLimitExceeded", "storageQuotaExceeded", "somethingNew"])(
+    "does not report a 403 %s as a missing file",
+    async (reason) => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(driveError(403, reason)));
+
+      const error = await uploadDriveFile("file-1", new Blob(), "token-abc").catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).not.toBeInstanceOf(DriveFileNotFoundError);
+      expect(String(error)).toContain("Google Drive upload failed");
+    },
+  );
 
   it("throws a generic Error on other failures", async () => {
     vi.stubGlobal(

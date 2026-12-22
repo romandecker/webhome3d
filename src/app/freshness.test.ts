@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { driveError } from "./driveTestResponses.ts";
 import { checkFreshness } from "./freshness.ts";
 
 const opened = { id: "f1", name: "House.sh3d", modifiedTime: "2026-01-01T00:00:00.000Z" };
@@ -37,6 +38,16 @@ describe("checkFreshness", () => {
     stubDrive(404);
 
     expect(await checkFreshness(opened, Promise.resolve("t"))).toBe("gone");
+  });
+
+  it("reports unknown, not gone, on a rate limit", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(driveError(403, "userRateLimitExceeded")),
+    );
+
+    expect(await checkFreshness(opened, Promise.resolve("t"))).toBe("unknown");
   });
 
   it("reports unknown when sign-in fails", async () => {

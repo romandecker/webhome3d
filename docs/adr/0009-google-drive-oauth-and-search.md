@@ -61,11 +61,15 @@ debugging a third-party embed, the Picker was dropped entirely.
   ([ADR-0015](./0015-recent-plans-open-from-the-cached-copy-first.md)). No
   thumbnails/`iconUrl` — not worth the complexity for a handful of files.
   Local-file opens are never added to this list.
-- **A dead recent-file entry (Drive returns 404/403) is silently removed**
+- **A dead recent-file entry is silently removed**
   from the list, not shown with a persistent error state — a stale entry with
   no way to clean it up is worse than it quietly disappearing; the user can
   always re-search for it if it still exists. Surfaced via
-  `DriveFileNotFoundError` in `driveDownload.ts`.
+  `DriveFileNotFoundError` in `driveDownload.ts`. An entry is dead after a 404.
+  It is also dead if a read gets a 403 with the reason
+  `insufficientFilePermissions` or `appNotAuthorizedToFile`. Drive also sends
+  403 for rate and quota limits, so every other 403 is a temporary failure. A
+  403 on an upload never removes an entry, because a read-only user gets it.
 - **Search is a flat list filtered by filename** (`name contains '.sh3d'`),
   not a folder-tree browser, and not filtered by MIME type — `.sh3d` files
   don't have a predictable, distinguishing Drive-reported MIME type; a bad

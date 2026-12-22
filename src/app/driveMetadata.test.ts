@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getDriveFileMetadata } from "./driveMetadata.ts";
 import { DriveFileNotFoundError } from "./driveDownload.ts";
+import { driveError } from "./driveTestResponses.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -37,15 +38,27 @@ describe("getDriveFileMetadata", () => {
     );
   });
 
-  it("throws DriveFileNotFoundError on 403", async () => {
+  it("throws DriveFileNotFoundError on 403 insufficientFilePermissions", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({ ok: false, status: 403, statusText: "Forbidden" }),
+      vi.fn().mockResolvedValue(driveError(403, "insufficientFilePermissions")),
     );
 
     await expect(getDriveFileMetadata("file-1", "token-abc")).rejects.toBeInstanceOf(
       DriveFileNotFoundError,
     );
+  });
+
+  it("does not report a rate limit as a missing file", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(driveError(403, "userRateLimitExceeded")),
+    );
+
+    const error = await getDriveFileMetadata("file-1", "token-abc").catch((e: unknown) => e);
+
+    expect(error).not.toBeInstanceOf(DriveFileNotFoundError);
+    expect(String(error)).toContain("limit was reached");
   });
 
   it("throws a generic Error on other failures", async () => {

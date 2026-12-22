@@ -244,6 +244,25 @@ describe("FilePickerScreen provenance", () => {
     expect(status).toContain("Couldn't open");
   });
 
+  it("keeps a Recent entry when the download hits a rate limit", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    localStorage.setItem(
+      "webhome3d.recentFiles.v1",
+      JSON.stringify([{ id: "r1", name: "Old.sh3d", lastOpened: 1 }]),
+    );
+    const message = "Google Drive metadata fetch failed: the rate or quota limit was reached.";
+    vi.mocked(getDriveFileMetadata).mockRejectedValue(new Error(message));
+
+    const el = mount();
+    el.querySelector<HTMLButtonElement>(".picker__recent .picker__item")?.click();
+
+    await vi.waitFor(() => {
+      expect(el.querySelector(".picker__status")?.textContent).toContain(message);
+    });
+    expect(el.querySelector(".picker__recent .picker__item")).not.toBeNull();
+    expect(localStorage.getItem("webhome3d.recentFiles.v1")).toContain('"r1"');
+  });
+
   function tapCachedRecent(): Promise<FileSelectedDetail> {
     localStorage.setItem(
       "webhome3d.recentFiles.v1",

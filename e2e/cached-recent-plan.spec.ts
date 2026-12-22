@@ -13,6 +13,10 @@ const RECENT_ITEM = "file-picker-screen .picker__recent .picker__item";
 interface FakeDrive {
   modifiedTime: string;
   status: number;
+  /** The Drive error reason of a failed request. */
+  reason?: string;
+  /** Fails only the uploads, as for a user who may not edit the file. */
+  readOnly?: boolean;
   downloads: number;
   uploads: number;
   /** Holds back the bytes of a download, so a test can act while it runs. */
@@ -26,7 +30,12 @@ async function stubDrive(page: Page): Promise<FakeDrive> {
   );
   await page.route("https://www.googleapis.com/**", async (route) => {
     const request = route.request();
-    if (drive.status !== 200) return route.fulfill({ status: drive.status });
+    const failWith = (status: number, reason?: string) =>
+      route.fulfill({ status, json: { error: { code: status, errors: [{ reason }] } } });
+    if (drive.status !== 200) return failWith(drive.status, drive.reason);
+    if (drive.readOnly && request.url().includes("/upload/")) {
+      return failWith(403, "insufficientFilePermissions");
+    }
     if (request.url().includes("/upload/")) {
       drive.uploads++;
       drive.modifiedTime = `2026-05-0${drive.uploads}T00:00:00.000Z`;
@@ -189,4 +198,36 @@ test("removes a plan from Recent when a reload finds it gone, and keeps it open"
   await expect(page.locator(NOTICE)).toContainText("Could not load the newer version");
   await expect(page.locator(STATUS_SELECTOR)).toContainText("Loaded");
   expect(await page.evaluate(() => localStorage.getItem("webhome3d.recentFiles.v1"))).toBe("[]");
+});
+
+test("keeps the plan and its cached copy on a 403 rate limit", async ({ page }) => {
+  const drive = await openedOnce(page);
+  drive.status = 403;
+  drive.reason = "userRateLimitExceeded";
+
+  await openRecent(page);
+  await expect(page.locator(NOTICE)).toContainText("Could not check for a newer version");
+  await editPlan(page);
+  await page.click("plan-viewer-screen .viewer__save");
+  await expect(page.locator("plan-viewer-screen .viewer__save-error")).toContainText(
+    "limit was reached. Try again later.",
+  );
+
+  await backToPicker(page);
+  expect(await cachedModifiedTime(page)).toBe(drive.modifiedTime);
+});
+
+test("keeps a read-only plan in Recent when a Save gets 403", async ({ page }) => {
+  const drive = await openedOnce(page);
+  drive.readOnly = true;
+
+  await openRecent(page);
+  await editPlan(page);
+  await page.click("plan-viewer-screen .viewer__save");
+  await expect(page.locator("plan-viewer-screen .viewer__save-error")).toContainText(
+    "you do not have permission to change this file",
+  );
+
+  await backToPicker(page);
+  expect(await cachedModifiedTime(page)).toBe(drive.modifiedTime);
 });

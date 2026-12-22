@@ -16,6 +16,6 @@ export async function getDriveFileMetadata(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
 
-  assertOkDriveResponse(response, fileId, "metadata fetch");
+  await assertOkDriveResponse(response, fileId, "metadata fetch");
   return response.json() as Promise<DriveProvenance>;
 }
