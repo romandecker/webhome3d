@@ -43,7 +43,7 @@ export default defineConfig({
       workbox: {
         // Defaults only cover js/css/html/ico/png/svg; the vendored engine
         // also ships localization strings as .json.
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,json}"],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,json,woff2}"],
         // The vendored engine's main bundle exceeds workbox's 2MB default.
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
       },
@@ -53,8 +53,8 @@ export default defineConfig({
         description: "View and scratch-edit SweetHome3D floor plans on the go",
         start_url: "/",
         display: "standalone",
-        background_color: "#ffffff",
-        theme_color: "#2563eb",
+        background_color: "#fbfaf5",
+        theme_color: "#fbfaf5",
         icons: [
           // PNG sizes alongside the SVG: some Android/Chrome versions still
           // require a raster icon set to offer the install prompt/WebAPK,

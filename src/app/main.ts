@@ -5,6 +5,7 @@ import "@flyskypie/j4ts-awtgeom";
 import "@flyskypie/j4ts-batik-svgpathparser";
 import "@flyskypie/j4ts-swingundo";
 
+import "./theme.css";
 import "./pickerScreen.ts";
 import "./viewerScreen.ts";
 import type { FileSelectedDetail } from "./driveProvenance.ts";

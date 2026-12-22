@@ -1,0 +1,245 @@
+/*
+ * The shared look of the app. main.ts imports this file once.
+ * Components keep their layout in their own <style> block. They take colours,
+ * radii, shadows, buttons and fields from here (see README.md, "Look").
+ *
+ * The plan and the 3D scene keep their own colours. See viewerScreen.ts.
+ */
+@import "@fontsource-variable/figtree/wght.css";
+
+:root {
+  color-scheme: light dark;
+
+  --field: light-dark(#fbfaf5, #1b221c);
+  --ink: light-dark(#1f2a20, #eef1e8);
+  --soft: light-dark(#566253, #aab5a5);
+  --line: light-dark(#d9dccf, #3a453a);
+  --green: light-dark(#2f6b3a, #8cc97d);
+  --on-green: light-dark(#fff, #10200f);
+
+  /* The page behind the panels, and the raised surface on it. */
+  --page: light-dark(#eef0e6, #111612);
+  --raised: light-dark(#fff, #242d25);
+  --hover: color-mix(in srgb, var(--ink) 8%, transparent);
+  /* Field borders need 3:1 against the panel. --line is for dividers. */
+  --edge: color-mix(in srgb, var(--soft) 80%, var(--field));
+  --danger: light-dark(#a3261c, #ffa093);
+  --notice: light-dark(#fbeec2, #3b3418);
+
+  --radius-s: 10px;
+  --radius: 14px;
+  --radius-l: 18px;
+  --shadow: 0 2px 14px light-dark(#0002, #0007);
+  --shadow-l: 0 10px 50px #0006;
+  --backdrop: #0006;
+  --font: "Figtree Variable", Figtree, system-ui, sans-serif;
+}
+
+body {
+  background: var(--page);
+}
+
+/* Not on body: the engine puts its own helper elements there. */
+#app {
+  font: 500 16px/1.4 var(--font);
+  color: var(--ink);
+}
+
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+@media (hover: hover) {
+  .ui-button:hover:not(:disabled) {
+    background: var(--hover);
+  }
+}
+
+.ui-button--outline {
+  border-color: var(--green);
+}
+
+.ui-button--primary,
+.ui-button--primary:hover:not(:disabled),
+.ui-button.is-active,
+.ui-button.is-active:hover:not(:disabled) {
+  background: var(--green);
+  color: var(--on-green);
+}
+
+.ui-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ui-field {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-s);
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+}
+
+.ui-field:disabled {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--soft);
+}
+
+.ui-field.is-invalid {
+  border: 2px solid var(--danger);
+}
+
+.ui-icon {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ui-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+#app :is(button, input, select):focus-visible,
+#app .ui-button:focus-within {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+
+#app .ui-button:is(.is-active, .ui-button--primary):is(:focus-visible, :focus-within) {
+  outline-color: var(--ink);
+}
+
+dialog.ui-dialog {
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 24px));
+  max-height: calc(100% - 24px);
+  padding: 22px;
+  border: 0;
+  border-radius: var(--radius-l);
+  background: var(--field);
+  color: var(--ink);
+  box-shadow: var(--shadow-l);
+}
+
+dialog.ui-dialog::backdrop {
+  background: var(--backdrop);
+}
+
+/* The bar at the bottom edge: selection strip and measurement bar. */
+.ui-bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 max(14px, env(safe-area-inset-right, 0px)) 0 max(14px, env(safe-area-inset-left, 0px));
+  border-top: 1px solid var(--line);
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--field);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font-size: 15px;
+}
+
+/* The full-screen inspectors of walls, rooms and furniture. */
+.inspector {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--page);
+}
+
+.inspector.is-hidden {
+  display: none;
+}
+
+.inspector__header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--field);
+  box-shadow: var(--shadow);
+}
+
+.inspector__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.inspector__body {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 16px 12px;
+  overflow-y: auto;
+}
+
+.inspector__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.inspector__field-label {
+  color: var(--soft);
+  font-size: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #app *,
+  #app *::before,
+  #app *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
