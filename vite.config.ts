@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { gardenCachePlugin } from "./src/build/gardenCachePlugin.ts";
 import { syncVendorResourcesPlugin } from "./src/build/syncVendorResourcesPlugin.ts";
 
 const vendorSrc = fileURLToPath(
@@ -20,6 +21,8 @@ function readGitSha(): string {
   }
 }
 
+const gardenCache = gardenCachePlugin();
+
 export default defineConfig({
   // Baked into buildInfo.ts as a corner version label — see its own doc
   // comment for why. Evaluated once per `vite`/`vite build`/`vitest`
@@ -30,13 +33,15 @@ export default defineConfig({
   },
   plugins: [
     syncVendorResourcesPlugin(),
+    gardenCache.plugin,
     // App-shell half of the PWA offline story (see issue #8) — precaches
     // every built asset plus the engine resources under public/lib/
     // (localization JSON, cursor/pattern PNGs) so the shell loads with no
     // network after a first successful visit. The other half — caching the
     // last-opened file(s) themselves — is handled separately in
     // fileCache.ts, since those come from Drive/local-disk at runtime
-    // rather than being build output.
+    // rather than being build output. The files of Garden view are an
+    // exception, see gardenCachePlugin.ts.
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["icon.svg", "icon-192.png", "icon-512.png"],
@@ -46,6 +51,9 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,ico,png,svg,json,woff2}"],
         // The vendored engine's main bundle exceeds workbox's 2MB default.
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
+        // Garden view files are cached after the first opening, not at install.
+        importScripts: gardenCache.importScripts,
+        manifestTransforms: [gardenCache.withoutGardenFiles],
       },
       manifest: {
         name: "webhome3d",

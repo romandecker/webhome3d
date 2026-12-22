@@ -54,9 +54,13 @@ export function overlayCss(): string {
 .gv-sliders output { color: var(--ink); font-weight: 700; }
 .gv-sliders input { width: 100%; height: 30px; margin: 0; accent-color: var(--green); }
 
+.gv-corners { align-self: stretch; display: flex; justify-content: space-between; align-items: flex-end; }
+.gv-history { display: flex; gap: 6px; margin-left: auto; }
+.gv-history button { width: 46px; min-height: 46px; padding: 0; display: grid; place-items: center; }
+.gv-history button:disabled { cursor: default; color: var(--edge); }
 .gv-tip { color: #fff; font-weight: 600; text-shadow: 0 1px 4px #000a; text-align: center; max-width: 90%; }
 .gv-start { padding: 10px 16px; font-weight: 600; text-align: center; pointer-events: none; }
-.gv-stick { display: none; position: relative; align-self: flex-start; flex: none; width: 108px; height: 108px; border-radius: 50%; background: #ffffff40; border: 2px solid #ffffff90; place-items: center; pointer-events: auto; touch-action: none; }
+.gv-stick { display: none; position: relative; flex: none; width: 108px; height: 108px; border-radius: 50%; background: #ffffff40; border: 2px solid #ffffff90; place-items: center; pointer-events: auto; touch-action: none; }
 .gv-stick i { width: 48px; height: 48px; border-radius: 50%; background: #fffffff0; box-shadow: 0 2px 8px #0004; }
 .gv-stick span { position: absolute; bottom: 6px; color: #fff; font-size: 13px; font-weight: 700; text-shadow: 0 1px 3px #000c; }
 .gv--touch .gv-stick { display: grid; }
@@ -85,6 +89,8 @@ export function overlayCss(): string {
 .gv-dialog h2 { font-size: 24px; line-height: 1.1; margin: 0 48px 12px 0; }
 .gv-dialog p { margin: 8px 0; color: var(--soft); }
 .gv .gv-dialog .gv-close { right: 10px; top: 10px; }
+.gv-dialog h3 { font-size: 18px; margin: 20px 0 0; }
+.gv-data { display: flex; flex-wrap: wrap; gap: 0 8px; }
 .gv-dialog small { display: block; margin-top: 20px; color: var(--soft); font-size: 13px; }
 .gv-action { min-height: 44px; margin-top: 8px; padding: 0 16px; border-radius: 10px; border: 1.5px solid var(--green); background: none; font-weight: 600; }
 .gv .gv-action[aria-pressed="true"], .gv .gv-action--full { background: var(--green); color: var(--on-green); }

@@ -78,6 +78,10 @@ export interface GardenView {
   setPose(pose: Pose): void;
   /** Height of the camera above the floor of the house, in cm. */
   getEyeHeight(): number;
+  /** What a new view needs to go on where this one is. */
+  getState(): GardenViewState;
+  /** Shows Undo and Redo if the plan has edits for them. */
+  setHistory(canUndo: boolean, canRedo: boolean): void;
   /** Where the robot mower is, or null. */
   getMower(): { x: number; y: number } | null;
   /** Frees the WebGL context and all GPU memory. */
@@ -95,7 +99,30 @@ const MONTH_DELAY_MS = 160;
 const NAME_REACH = 2600;
 const NAME_REACH_FLIGHT = 6000;
 
-export function openGardenView(container: HTMLElement, home: Home): GardenView {
+export interface GardenViewState {
+  stage: string;
+  month: number;
+  hour: number;
+  child: boolean;
+  names: boolean;
+  /** Missing until the scene is on screen. */
+  pose?: Pose;
+}
+
+/** What the controls of Garden view ask the app to do. */
+export interface GardenViewActions {
+  exportData(): void;
+  importData(): void;
+  undo(): void;
+  redo(): void;
+}
+
+export function openGardenView(
+  container: HTMLElement,
+  home: Home,
+  actions: GardenViewActions,
+  restore?: GardenViewState,
+): GardenView {
   const startTime = performance.now();
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -145,6 +172,14 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
     if (!found) worlds.set(id, (found = stageWorld(site, siteOf(id))));
     return found;
   };
+
+  // A view that replaces another one after a change of the plan goes on from it.
+  if (restore) {
+    if (stages.some((stage) => stage.id === restore.stage)) stageId = restore.stage;
+    month = restore.month;
+    hour = restore.hour;
+    child = restore.child;
+  }
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(65, 1, 0.06, 4000);
@@ -250,6 +285,10 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
       },
       viewpoint: goToViewpoint,
       names: invalidate,
+      exportData: actions.exportData,
+      importData: actions.importData,
+      undo: actions.undo,
+      redo: actions.redo,
       child(next) {
         child = next;
         invalidate();
@@ -268,6 +307,7 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
     },
   );
   overlay.show({ stage: stageId, month, hour });
+  if (restore) overlay.restore(restore);
 
   // ---------- Time and light ----------
   const compass = home.getCompass();
@@ -524,7 +564,8 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
     rebuild();
 
     const first = viewpoints[0];
-    if (first) goToViewpoint(0);
+    if (restore?.pose) teleport(restore.pose);
+    else if (first) goToViewpoint(0);
     else {
       const near = site.buildings.length > 0 ? site.buildings.flat() : site.boundary;
       const box = boundsOf(near);
@@ -575,6 +616,15 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
       invalidate();
     },
     getEyeHeight: () => motion.eye(),
+    getState: () => ({
+      stage: stageId,
+      month,
+      hour,
+      child,
+      names: overlay.namesShown(),
+      ...(loaded ? { pose: motion.pose() } : {}),
+    }),
+    setHistory: (canUndo, canRedo) => overlay.setHistory(canUndo, canRedo),
     getMower: () => (mower ? { x: mower.state.x, y: mower.state.y } : null),
     dispose() {
       abort.abort();

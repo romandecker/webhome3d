@@ -72,7 +72,13 @@ import {
   isLevelSwitcherVisible,
 } from "../engine/levelSwitcherModel.ts";
 // Types only. #openGardenView imports the module, so three.js loads on first use.
-import type { GardenView } from "../garden/gardenView.ts";
+import type { GardenView, GardenViewState } from "../garden/gardenView.ts";
+import { cacheGardenFiles } from "./gardenCache.ts";
+import type { GardenDataDialog } from "./gardenDataDialog.ts";
+import "./gardenDataDialog.ts";
+import { setPropertyUndoably } from "../engine/propertyEdit.ts";
+import { GARDEN_DATA_PROPERTY, indexPlan, listPlanObjects } from "../garden/gardenProperty.ts";
+import { checkImport, exportFileName, exportText, MAX_IMPORT_BYTES } from "../garden/gardenTransfer.ts";
 
 type ViewMode = "2d" | "3d" | "garden";
 
@@ -96,6 +102,10 @@ export class PlanViewerScreen extends HTMLElement {
   #gardenEl!: HTMLElement;
   #gardenMessageEl!: HTMLElement;
   #gardenView: GardenView | null = null;
+  // Where the visitor was, while a new view replaces the old one.
+  #gardenState: GardenViewState | undefined;
+  #gardenDataDialog!: GardenDataDialog;
+  #gardenFileInput!: HTMLInputElement;
   // Changes on each open and close, so a late import can tell it is stale.
   #gardenVisit = 0;
   #cameraButton!: HTMLButtonElement;
@@ -131,19 +141,17 @@ export class PlanViewerScreen extends HTMLElement {
   #isMac = /Mac|iPhone|iPod|iPad/.test(navigator.platform || navigator.userAgent);
   #handleKeydown = (event: KeyboardEvent): void => {
     if (isEditableElementFocused(document.activeElement)) return;
-    // Garden view does not allow edits, and builds its scene only once.
-    if (this.#mode === "garden") return;
     const undoRedo = this.#mounted?.undoRedo;
     if (!undoRedo) return;
 
     if (isUndoShortcut(event, this.#isMac)) {
       if (!undoRedo.canUndo()) return;
       event.preventDefault();
-      undoRedo.undo();
+      this.#undo();
     } else if (isRedoShortcut(event, this.#isMac)) {
       if (!undoRedo.canRedo()) return;
       event.preventDefault();
-      undoRedo.redo();
+      this.#redo();
     }
   };
 
@@ -490,6 +498,8 @@ export class PlanViewerScreen extends HTMLElement {
       </div>
       <settings-dialog></settings-dialog>
       <save-conflict-dialog></save-conflict-dialog>
+      <garden-data-dialog></garden-data-dialog>
+      <input type="file" class="viewer__garden-file" accept=".json,application/json,text/plain" hidden />
       <furniture-inspector></furniture-inspector>
       <wall-inspector></wall-inspector>
       <room-inspector></room-inspector>
@@ -520,6 +530,14 @@ export class PlanViewerScreen extends HTMLElement {
     this.#saveErrorEl = this.#require(".viewer__save-error");
     this.#saveConflictDialog = this.#require("save-conflict-dialog");
     this.#freshnessNotice = this.#require("freshness-notice");
+    this.#gardenDataDialog = this.#require("garden-data-dialog");
+    this.#gardenFileInput = this.#require<HTMLInputElement>(".viewer__garden-file");
+    this.#gardenFileInput.addEventListener("change", () => {
+      const file = this.#gardenFileInput.files?.[0];
+      // So that the same file can be chosen again.
+      this.#gardenFileInput.value = "";
+      if (file) void this.#importGardenData(file);
+    });
 
     this.#followBarHeight();
     this.#require(".viewer__back").addEventListener("click", () => {
@@ -553,14 +571,8 @@ export class PlanViewerScreen extends HTMLElement {
     this.#selectionStrip.addEventListener("inspect", () => {
       this.#mounted?.controller.getPlanController().modifySelectedItem();
     });
-    this.#undoRedoControl.addEventListener("undo", () => {
-      const undoRedo = this.#mounted?.undoRedo;
-      if (undoRedo?.canUndo()) undoRedo.undo();
-    });
-    this.#undoRedoControl.addEventListener("redo", () => {
-      const undoRedo = this.#mounted?.undoRedo;
-      if (undoRedo?.canRedo()) undoRedo.redo();
-    });
+    this.#undoRedoControl.addEventListener("undo", () => this.#undo());
+    this.#undoRedoControl.addEventListener("redo", () => this.#redo());
     this.#levelSelect.addEventListener("change", () => {
       const home = this.#home;
       if (!home) return;
@@ -1031,6 +1043,26 @@ export class PlanViewerScreen extends HTMLElement {
   #updateUndoRedoControl(): void {
     const undoRedo = this.#mounted?.undoRedo;
     this.#undoRedoControl.update(undoRedo?.canUndo() ?? false, undoRedo?.canRedo() ?? false);
+    this.#updateGardenHistory();
+  }
+
+  #updateGardenHistory(): void {
+    const undoRedo = this.#mounted?.undoRedo;
+    this.#gardenView?.setHistory(undoRedo?.canUndo() ?? false, undoRedo?.canRedo() ?? false);
+  }
+
+  #undo(): void {
+    const undoRedo = this.#mounted?.undoRedo;
+    if (!undoRedo?.canUndo()) return;
+    undoRedo.undo();
+    this.#reloadGardenView();
+  }
+
+  #redo(): void {
+    const undoRedo = this.#mounted?.undoRedo;
+    if (!undoRedo?.canRedo()) return;
+    undoRedo.redo();
+    this.#reloadGardenView();
   }
 
   #setMode(mode: ViewMode): void {
@@ -1045,7 +1077,10 @@ export class PlanViewerScreen extends HTMLElement {
     this.#viewerEl.classList.toggle("is-garden", mode === "garden");
     this.#gardenButton.classList.toggle("is-active", mode === "garden");
     if (mode === "garden" && previous !== "garden") void this.#openGardenView();
-    if (mode !== "garden" && previous === "garden") this.#closeGardenView();
+    if (mode !== "garden" && previous === "garden") {
+      this.#closeGardenView();
+      this.#gardenState = undefined;
+    }
     this.#cameraButton.classList.toggle("is-hidden", mode !== "3d");
     // PlanComponent/HomeComponent3D only recompute their canvas size on a
     // window "resize" event (see their windowResizeListener); a CSS
@@ -1066,8 +1101,16 @@ export class PlanViewerScreen extends HTMLElement {
     try {
       const { openGardenView } = await import("../garden/gardenView.ts");
       if (visit !== this.#gardenVisit) return;
-      const view = openGardenView(this.#gardenEl, home);
+      cacheGardenFiles();
+      const actions = {
+        exportData: () => this.#exportGardenData(),
+        importData: () => this.#gardenFileInput.click(),
+        undo: () => this.#undo(),
+        redo: () => this.#redo(),
+      };
+      const view = openGardenView(this.#gardenEl, home, actions, this.#gardenState);
       this.#gardenView = view;
+      this.#updateGardenHistory();
       await view.ready;
       if (visit !== this.#gardenVisit) return;
       this.#rememberView("garden");
@@ -1083,7 +1126,8 @@ export class PlanViewerScreen extends HTMLElement {
       console.error(error);
       if (visit !== this.#gardenVisit) return;
       const message = error instanceof Error ? error.message : String(error);
-      this.#gardenMessageEl.textContent = `Garden view failed: ${message}`;
+      const hint = navigator.onLine ? "" : " Open Garden view once with a network connection.";
+      this.#gardenMessageEl.textContent = `Garden view failed: ${message}${hint}`;
     }
   }
 
@@ -1091,6 +1135,102 @@ export class PlanViewerScreen extends HTMLElement {
     this.#gardenVisit++;
     this.#gardenView?.dispose();
     this.#gardenView = null;
+  }
+
+  /** Garden view builds its scene once, so a changed plan needs a new one. */
+  #reloadGardenView(): void {
+    if (this.#mode !== "garden") return;
+    const state = this.#gardenView?.getState();
+    // A view that still loads has no pose. The one before it has.
+    if (state) this.#gardenState = { ...this.#gardenState, ...state };
+    this.#closeGardenView();
+    void this.#openGardenView();
+  }
+
+  #exportGardenData(): void {
+    const home = this.#home;
+    if (!home) return;
+    const stored = home.getProperty(GARDEN_DATA_PROPERTY);
+    const name = exportFileName(this.#fileName);
+    const url = URL.createObjectURL(
+      new Blob([exportText(stored, listPlanObjects(home))], { type: "application/json" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    // The download can start after this task, mainly on a phone.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    this.#gardenDataDialog.open({
+      title: "Garden data exported",
+      text: [
+        `The file ${name} is in your downloads.`,
+        ...(stored === null
+          ? ["This plan has no garden data yet. The file is a start file with the IDs of the plan objects."]
+          : []),
+      ],
+    });
+  }
+
+  /** Reads the file and lists all problems before it changes the plan. */
+  async #importGardenData(file: File): Promise<void> {
+    const rejected = (errors: string[]): void =>
+      this.#gardenDataDialog.open({
+        title: "Not imported",
+        text: [`${file.name} cannot be imported. The plan did not change.`],
+        errors,
+      });
+    if (file.size > MAX_IMPORT_BYTES) {
+      rejected([`The file is larger than ${MAX_IMPORT_BYTES / 1024 / 1024} MB.`]);
+      return;
+    }
+    let text: string;
+    try {
+      text = await file.text();
+    } catch (error) {
+      rejected([`The file cannot be read: ${error instanceof Error ? error.message : String(error)}`]);
+      return;
+    }
+    const home = this.#home;
+    if (!home || !this.isConnected) return;
+    const check = checkImport(text, indexPlan(home), home.getProperty(GARDEN_DATA_PROPERTY));
+    if (!check.ok) {
+      rejected(check.errors);
+    } else if (check.unchanged) {
+      this.#gardenDataDialog.open({
+        title: "Nothing to import",
+        text: ["The plan already has this garden data."],
+        warnings: check.warnings,
+      });
+    } else if (check.warnings.length > 0) {
+      this.#gardenDataDialog.open({
+        title: "Import with warnings?",
+        text: ["The plan did not change yet. The app ignores what it does not know."],
+        warnings: check.warnings,
+        actions: [{ label: "Import", run: () => this.#applyGardenData(check.value) }],
+        closeLabel: "Cancel",
+      });
+    } else {
+      this.#applyGardenData(check.value);
+    }
+  }
+
+  #applyGardenData(value: string): void {
+    const home = this.#home;
+    const mounted = this.#mounted;
+    if (!home || !mounted) return;
+    setPropertyUndoably(mounted.controller.getUndoableEditSupport(), home, GARDEN_DATA_PROPERTY, value);
+    this.#reloadGardenView();
+    this.#gardenDataDialog.open({
+      title: "Garden data imported",
+      text: [
+        this.#driveProvenance
+          ? "Save the plan to keep the import on Google Drive."
+          : "This plan is a local file, so it has no Save. The import is lost when you close the plan. Keep the JSON file.",
+      ],
+      actions: [{ label: "Undo", run: () => this.#undo() }],
+      closeLabel: "OK",
+    });
   }
 
   #isAerialView(mounted: MountedViewer): boolean {

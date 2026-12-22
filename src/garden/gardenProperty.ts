@@ -15,6 +15,7 @@ import {
   type ParseResult,
   type PlanObjectKind,
 } from "./gardenData.ts";
+import type { PlanObjects } from "./gardenTransfer.ts";
 
 export const GARDEN_DATA_PROPERTY = "webhome3d.gardenData";
 
@@ -41,4 +42,21 @@ export function indexPlan(home: Home): Map<string, PlanObjectKind> {
   for (const room of home.getRooms()) plan.set(room.getId(), "room");
   addFurniture(home.getFurniture());
   return plan;
+}
+
+/** The objects for the start file of an export. Groups count as their parts. */
+export function listPlanObjects(home: Home): PlanObjects {
+  const leaves = (pieces: HomePieceOfFurniture[]): HomePieceOfFurniture[] =>
+    pieces.flatMap((piece) =>
+      "getFurniture" in piece ? leaves((piece as HomeFurnitureGroup).getFurniture()) : [piece],
+    );
+  return {
+    rooms: home.getRooms().map((room) => ({ id: room.getId(), name: room.getName() ?? "" })),
+    furniture: leaves(home.getFurniture()).map((piece) => ({ id: piece.getId(), name: piece.getName() ?? "" })),
+    walls: home.getWalls().map((wall) => ({
+      id: wall.getId(),
+      from: [Math.round(wall.getXStart()), Math.round(wall.getYStart())],
+      to: [Math.round(wall.getXEnd()), Math.round(wall.getYEnd())],
+    })),
+  };
 }

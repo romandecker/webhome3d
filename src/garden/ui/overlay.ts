@@ -2,6 +2,7 @@
  * The controls of Garden view, as HTML over the picture. Names and texts come
  * from the plan and the garden data, so they are always set as text.
  */
+import { REDO_ICON, UNDO_ICON } from "../../app/icons.ts";
 import type { Stage, Viewpoint } from "../gardenData.ts";
 import { overlayCss } from "./overlayCss.ts";
 
@@ -27,6 +28,10 @@ export interface OverlayHandlers {
   child(child: boolean): void;
   /** A tap on the map, as shares of its width and height. */
   map(u: number, v: number): void;
+  exportData(): void;
+  importData(): void;
+  undo(): void;
+  redo(): void;
 }
 
 export interface Label {
@@ -150,7 +155,23 @@ export function createOverlay(container: HTMLElement, options: OverlayOptions, h
     handlers.hour(value);
   });
   panel.append(views, time);
-  bottom.append(tip, start, stick, panel);
+
+  // ---------- Undo and redo of plan edits ----------
+  const history = element("div", "gv-history");
+  const historyButton = (name: string, icon: string, onClick: () => void): HTMLButtonElement => {
+    const result = button("gv-card gv-button", "", onClick);
+    result.innerHTML = icon;
+    result.title = name;
+    result.setAttribute("aria-label", name);
+    history.append(result);
+    return result;
+  };
+  const undoButton = historyButton("Undo", UNDO_ICON, () => handlers.undo());
+  const redoButton = historyButton("Redo", REDO_ICON, () => handlers.redo());
+  history.hidden = true;
+  const corners = element("div", "gv-corners");
+  corners.append(stick, history);
+  bottom.append(tip, start, corners, panel);
 
   // ---------- While the mouse is captured ----------
   const crosshair = element("div", "gv-crosshair");
@@ -177,6 +198,16 @@ export function createOverlay(container: HTMLElement, options: OverlayOptions, h
     handlers.child(child);
   });
   childButton.setAttribute("aria-pressed", "false");
+  const menuButton = (text: string, onClick: () => void): HTMLButtonElement =>
+    button("gv-action", text, () => {
+      dialog.close();
+      onClick();
+    });
+  const dataActions = element("div", "gv-data");
+  dataActions.append(
+    menuButton("Export garden data", () => handlers.exportData()),
+    menuButton("Import garden data", () => handlers.importData()),
+  );
   dialog.append(
     dialogClose,
     element("h2", undefined, "How Garden view works"),
@@ -195,6 +226,9 @@ export function createOverlay(container: HTMLElement, options: OverlayOptions, h
     ),
     element("p", undefined, "The sun stands where it stands at the place of the plan in the chosen month and time."),
     childButton,
+    element("h3", undefined, "Garden data"),
+    element("p", undefined, "Export the data as a JSON file, change it, and import it again."),
+    dataActions,
     element(
       "small",
       undefined,
@@ -251,6 +285,16 @@ export function createOverlay(container: HTMLElement, options: OverlayOptions, h
       picture.src = drawing.toDataURL();
     },
     dialog,
+    /** Takes over the settings of an earlier view. */
+    restore(state: { child: boolean; names: boolean }): void {
+      childButton.setAttribute("aria-pressed", String(state.child));
+      if (state.names) setNames(true);
+    },
+    setHistory(canUndo: boolean, canRedo: boolean): void {
+      history.hidden = !canUndo && !canRedo;
+      undoButton.disabled = !canUndo;
+      redoButton.disabled = !canRedo;
+    },
     show(state: { stage: string; month: number; hour: number }): void {
       for (const radio of radios) radio.checked = radio.value === state.stage;
       month.input.value = String(state.month);
