@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lightingFor, sunDirection, sunPosition, utcOffsetHours } from "./sun.ts";
+import { lightingFor, startHour, sunDirection, sunPosition, utcOffsetHours } from "./sun.ts";
 
 const DEGREES = 180 / Math.PI;
 // Vienna, 48.21 N 16.37 E.
@@ -90,5 +90,22 @@ describe("lightingFor", () => {
 
     expect(dusk).toBeGreaterThan(0.2);
     expect(dusk).toBeLessThan(0.8);
+  });
+});
+
+describe("startHour", () => {
+  it("is 16:30 in summer", () => {
+    expect(startHour(6, LATITUDE, LONGITUDE, 2)).toBe(16.5);
+  });
+
+  it("is earlier in winter, with the sun still up", () => {
+    const hour = startHour(12, LATITUDE, LONGITUDE, 1);
+
+    expect(hour).toBeLessThan(15);
+    expect(at(12, hour, 1).elevation).toBeGreaterThanOrEqual(8);
+  });
+
+  it("is noon where the sun does not rise", () => {
+    expect(startHour(12, 75 / DEGREES, LONGITUDE, 1)).toBe(12);
   });
 });
