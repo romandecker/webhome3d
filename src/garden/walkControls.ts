@@ -95,7 +95,17 @@ export function attachWalkControls(
     },
     { signal },
   );
-  window.addEventListener("blur", () => pressed.clear(), { signal });
+  // The browser sends no release events to a window that lost the focus.
+  window.addEventListener(
+    "blur",
+    () => {
+      pressed.clear();
+      looking.clear();
+      stick = null;
+      running = false;
+    },
+    { signal },
+  );
 
   return {
     input() {

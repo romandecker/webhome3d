@@ -808,7 +808,7 @@ export class PlanViewerScreen extends HTMLElement {
       if (visit !== this.#gardenVisit) return;
       const failures = view.getStats()?.failures ?? 0;
       this.#gardenMessageEl.textContent =
-        failures > 0 ? `Garden view could not show ${failures} objects.` : "";
+        failures > 0 ? `Garden view could not show parts of the house (${failures}).` : "";
     } catch (error) {
       console.error(error);
       if (visit !== this.#gardenVisit) return;

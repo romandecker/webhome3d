@@ -100,7 +100,8 @@ export class SceneConverter {
     if (count === 0 || opacity <= 0) return;
 
     const image = appearance.getTextureImage() ?? null;
-    const batch = this.#batchFor(appearance, image, opacity);
+    const hasNormals = (geometry.normals?.length ?? 0) > 0;
+    const batch = this.#batchFor(appearance, image, opacity, hasNormals);
     const side = batch.material.side;
 
     const positions = new Float32Array(count * 3);
@@ -129,7 +130,12 @@ export class SceneConverter {
     if (image) batch.uvs.push(textureCoordinates(geometry, appearance));
   }
 
-  #batchFor(appearance: Appearance3D, image: TextureImage | null, opacity: number): Batch {
+  #batchFor(
+    appearance: Appearance3D,
+    image: TextureImage | null,
+    opacity: number,
+    hasNormals: boolean,
+  ): Batch {
     const cullFace = appearance.getCullFace();
     const side =
       cullFace === Appearance3D.CULL_NONE
@@ -138,7 +144,8 @@ export class SceneConverter {
           ? THREE.BackSide
           : THREE.FrontSide;
     const illumination = appearance.getIllumination();
-    const lit = illumination === undefined || illumination === null || illumination >= 1;
+    const lit =
+      hasNormals && (illumination === undefined || illumination === null || illumination >= 1);
     // As in the engine, a texture replaces the diffuse color.
     const diffuse = image ? undefined : appearance.getDiffuseColor();
     const color = new THREE.Color().setRGB(

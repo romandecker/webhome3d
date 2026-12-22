@@ -42,22 +42,58 @@ test("the view switch offers 2D, 3D and Garden", async ({ loadedPage }) => {
   await expect(loadedPage.locator("#home-plan")).toBeVisible();
 });
 
-test("Garden view builds the whole house and keeps the plan unchanged", async ({ loadedPage }) => {
-  const levelsBefore = await loadedPage.evaluate(() => {
+function levelVisibility(page: Page) {
+  return page.evaluate(() => {
     const home = document.querySelector("plan-viewer-screen")!.getMountedViewer()!.home;
     return home.getLevels().map((level) => level.isViewableAndVisible());
   });
+}
+
+test("Garden view builds the whole house and keeps the plan unchanged", async ({ loadedPage }) => {
+  const levelsBefore = await levelVisibility(loadedPage);
 
   await loadedPage.click(GARDEN_BUTTON);
   const stats = await gardenStats(loadedPage);
 
   expect(stats.failures).toBe(0);
   expect(stats.triangles).toBeGreaterThan(10_000);
-  const levelsAfter = await loadedPage.evaluate(() => {
+  expect(await levelVisibility(loadedPage)).toEqual(levelsBefore);
+
+  // The house is at the place and scale of the plan. It covers all walls, and
+  // does not reach beyond the walls and furniture.
+  const plan = await loadedPage.evaluate(() => {
     const home = document.querySelector("plan-viewer-screen")!.getMountedViewer()!.home;
-    return home.getLevels().map((level) => level.isViewableAndVisible());
+    const walls = home
+      .getWalls()
+      .flatMap((wall) => [
+        [wall.getXStart(), wall.getYStart()],
+        [wall.getXEnd(), wall.getYEnd()],
+      ]);
+    const furniture = home.getFurniture().flatMap((piece) => {
+      const reach = Math.hypot(piece.getWidth(), piece.getDepth()) / 2;
+      return [
+        [piece.getX() - reach, piece.getY() - reach],
+        [piece.getX() + reach, piece.getY() + reach],
+      ];
+    });
+    const extent = (points: number[][]) => ({
+      min: [0, 1].map((i) => Math.min(...points.map((point) => point[i]!))),
+      max: [0, 1].map((i) => Math.max(...points.map((point) => point[i]!))),
+    });
+    return { walls: extent(walls), all: extent([...walls, ...furniture]) };
   });
-  expect(levelsAfter).toEqual(levelsBefore);
+  // Wall thickness reaches beyond the wall centre lines.
+  const margin = 50;
+  // Plan x is the scene's x axis, plan y is its z axis.
+  for (const [planAxis, sceneAxis] of [
+    [0, 0],
+    [1, 2],
+  ] as const) {
+    expect(stats.min[sceneAxis]).toBeLessThanOrEqual(plan.walls.min[planAxis]!);
+    expect(stats.min[sceneAxis]).toBeGreaterThan(plan.all.min[planAxis]! - margin);
+    expect(stats.max[sceneAxis]).toBeGreaterThanOrEqual(plan.walls.max[planAxis]!);
+    expect(stats.max[sceneAxis]).toBeLessThan(plan.all.max[planAxis]! + margin);
+  }
 });
 
 test("the walking camera moves with the keyboard and turns on drag", async ({ loadedPage }) => {

@@ -42,14 +42,19 @@ export async function buildHouse(
     (piece) => piece.isVisible() && isShown(piece.getLevel()),
   );
 
-  await preload(walls, rooms, pieces);
+  // A resource can take long, or never answer. Do not wait after an abort.
+  await Promise.race([preload(walls, rooms, pieces), aborted(signal)]);
 
   const jobs: { create: () => Node3D; options?: ConvertOptions }[] = [
     ...walls.map((wall) => ({
       create: () => new Wall3D(wall, home, null, true),
       options: { opaque: true },
     })),
-    ...rooms.map((room) => ({ create: () => new Room3D(room, home, null, false, true) })),
+    ...rooms.map((room) => ({
+      create: () => new Room3D(room, home, null, false, true),
+      // The engine applies the wall transparency to floors and ceilings too.
+      options: { opaque: true },
+    })),
     ...pieces.map((piece) => ({
       create: () => new HomePieceOfFurniture3D(piece, home, null, true),
     })),
@@ -75,6 +80,13 @@ export async function buildHouse(
   }
 
   return { group: converter.build(), failures };
+}
+
+function aborted(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve();
+    else signal.addEventListener("abort", () => resolve(), { once: true });
+  });
 }
 
 function yieldToEventLoop(): Promise<void> {

@@ -5,8 +5,10 @@
 >
 > Built: the walls, rooms and furniture of the plan, a simple light, a flat
 > ground and a walking camera. The camera uses fixed eye height. On a computer,
-> drag to look around. Not built: everything that needs garden data, plants,
-> terrain, sky, sun, collision, tap to walk and mouse capture.
+> drag to look around. Not built: everything that needs garden data. Also not
+> built: the flat roof, plants, terrain, sky, sun, seasons, movement, map,
+> viewpoints, names, info cards, eye height choice, jump, collision, automatic
+> quality, tap to walk and mouse capture.
 
 Garden view shows a plan as a realistic, walkable scene: the house, the garden,
 the sun and the seasons. It works for every plan. A plan with garden data shows

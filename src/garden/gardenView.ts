@@ -20,6 +20,9 @@ export interface GardenViewStats {
   triangles: number;
   drawCalls: number;
   failures: number;
+  /** Extent of the house in plan units: x, height, y. */
+  min: [number, number, number];
+  max: [number, number, number];
 }
 
 export interface GardenView {
@@ -125,6 +128,8 @@ export function openGardenView(container: HTMLElement, home: Home): GardenView {
       triangles: 0,
       drawCalls: 0,
       failures: house.failures,
+      min: bounds.min.toArray(),
+      max: bounds.max.toArray(),
     };
     invalidate();
   });

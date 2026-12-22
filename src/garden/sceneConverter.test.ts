@@ -12,7 +12,7 @@ import {
 } from "sweethome3dts/scene3d";
 import { SceneConverter } from "./sceneConverter.ts";
 
-function triangle(withUv = false) {
+function triangle(withUv = false, withNormals = true) {
   const vertices = [vec3.fromValues(0, 0, 0), vec3.fromValues(100, 0, 0), vec3.fromValues(0, 100, 0)];
   const uvs = [vec2.fromValues(0, 0), vec2.fromValues(1, 0), vec2.fromValues(0, 1)];
   const normals = [vec3.fromValues(0, 0, 1)];
@@ -21,8 +21,8 @@ function triangle(withUv = false) {
     [0, 1, 2],
     withUv ? uvs : [],
     withUv ? [0, 1, 2] : [],
-    normals,
-    [0, 0, 0],
+    withNormals ? normals : [],
+    withNormals ? [0, 0, 0] : [],
   );
 }
 
@@ -106,6 +106,13 @@ describe("SceneConverter", () => {
     converter.add(shape(appearance), { opaque: true });
 
     expect(meshesOf(converter)[0]!.material.transparent).toBe(false);
+  });
+
+  it("draws shapes without normals unlit, as the engine does", () => {
+    const converter = new SceneConverter();
+    converter.add(shape(new Appearance3D(), triangle(false, false)));
+
+    expect(meshesOf(converter)[0]!.material).toBeInstanceOf(THREE.MeshBasicMaterial);
   });
 
   it("maps cull faces to material sides", () => {
