@@ -52,44 +52,68 @@ export class FilePickerScreen extends HTMLElement {
         [hidden] {
           display: none !important;
         }
+        /* "safe" keeps the top reachable when a long list does not fit. */
         .picker {
           display: flex;
           flex-direction: column;
           align-items: center;
-          justify-content: center;
+          justify-content: safe center;
           gap: 1rem;
           height: 100%;
-          padding: 1rem;
+          overflow-y: auto;
           box-sizing: border-box;
+          padding: max(1rem, env(safe-area-inset-top, 0px)) 1rem
+            calc(2rem + env(safe-area-inset-bottom, 0px));
+          touch-action: pan-y;
+        }
+        .picker h1 {
+          margin: 0 0 0.5rem;
+          font-size: clamp(34px, 10vw, 48px);
+          line-height: 1.05;
+          font-weight: 700;
         }
         .picker__button {
-          padding: 0.75rem 1.5rem;
-          font-size: 1rem;
-          border: 1px solid #ccc;
-          border-radius: 0.5rem;
-          background: #fff;
+          width: min(100%, 20rem);
+          min-height: 52px;
+          flex: none;
         }
-        .picker__button:disabled {
-          opacity: 0.5;
+        label.picker__button.ui-button--primary {
+          background: var(--green);
         }
         .picker__status {
-          font-size: 0.85rem;
-          color: #555;
+          font-size: 0.9rem;
           text-align: center;
           max-width: 24rem;
+        }
+        p.picker__status {
+          box-sizing: border-box;
+          width: 100%;
+          margin: 0;
+          padding: 10px 14px;
+          border-radius: var(--radius-s);
+          background: var(--raised);
+          box-shadow: var(--shadow);
+          overflow-wrap: anywhere;
+        }
+        li.picker__status {
+          color: var(--soft);
         }
         .picker__recent {
           display: flex;
           flex-direction: column;
-          align-items: center;
           gap: 0.5rem;
           max-width: 24rem;
           width: 100%;
         }
+        .picker__recent:empty {
+          display: none;
+        }
         .picker__recent-label {
-          font-size: 0.85rem;
-          color: #555;
           margin: 0;
+          padding: 0 4px;
+          font-size: 0.9rem;
+          font-weight: 600;
+          color: var(--soft);
         }
         .picker__item-list {
           list-style: none;
@@ -98,54 +122,48 @@ export class FilePickerScreen extends HTMLElement {
           width: 100%;
           display: flex;
           flex-direction: column;
-          gap: 0.4rem;
+          gap: 0.5rem;
         }
         .picker__item {
           width: 100%;
+          min-height: 52px;
+          justify-content: flex-start;
+          padding: 8px 14px;
+          border-radius: var(--radius);
+          background: var(--field);
+          box-shadow: var(--shadow);
           text-align: left;
-          padding: 0.5rem 0.75rem;
-          font-size: 0.95rem;
-          border: 1px solid #ddd;
-          border-radius: 0.4rem;
-          background: #fafafa;
+          overflow-wrap: anywhere;
         }
         .picker__home {
           display: flex;
           flex-direction: column;
           align-items: center;
-          gap: 1rem;
+          gap: 0.75rem;
           width: 100%;
         }
         .picker__drive-panel {
           display: flex;
           flex-direction: column;
-          gap: 0.5rem;
+          gap: 0.75rem;
           max-width: 24rem;
           width: 100%;
         }
         .picker__back {
           align-self: flex-start;
-          padding: 0.25rem 0;
-          font-size: 0.9rem;
-          border: none;
-          background: none;
-          color: #555;
+          padding: 0 10px 0 4px;
+          color: var(--soft);
         }
         .picker__drive-search {
           width: 100%;
-          padding: 0.5rem 0.75rem;
-          font-size: 0.95rem;
-          border: 1px solid #ccc;
-          border-radius: 0.4rem;
-          box-sizing: border-box;
         }
         .picker__build-info {
           position: fixed;
-          right: 0.4rem;
-          bottom: 0.3rem;
+          right: max(0.4rem, env(safe-area-inset-right, 0px));
+          bottom: max(0.3rem, env(safe-area-inset-bottom, 0px));
           margin: 0;
           font-size: 0.65rem;
-          color: #bbb;
+          color: var(--soft);
           pointer-events: none;
         }
       </style>
@@ -153,19 +171,19 @@ export class FilePickerScreen extends HTMLElement {
         <h1>webhome3d</h1>
         <div class="picker__home">
           <div class="picker__recent"></div>
-          <label class="picker__button">
+          <label class="picker__button ui-button ui-button--primary">
             Choose a .sh3d file
-            <input type="file" accept=".sh3d" hidden />
+            <input type="file" accept=".sh3d" class="ui-visually-hidden" />
           </label>
-          <button type="button" class="picker__button picker__drive-button">
+          <button type="button" class="picker__button picker__drive-button ui-button ui-button--outline">
             Open from Google Drive
           </button>
         </div>
         <div class="picker__drive-panel" hidden>
-          <button type="button" class="picker__back">‹ Back</button>
+          <button type="button" class="picker__back ui-button">‹ Back</button>
           <input
             type="search"
-            class="picker__drive-search"
+            class="picker__drive-search ui-field"
             placeholder="Search .sh3d files…"
           />
           <ul class="picker__item-list picker__drive-results"></ul>
@@ -262,7 +280,7 @@ export class FilePickerScreen extends HTMLElement {
     this.#driveResultsEl.innerHTML = results
       .map(
         (file) =>
-          `<li><button type="button" class="picker__item" data-id="${escapeHtml(
+          `<li><button type="button" class="picker__item ui-button" data-id="${escapeHtml(
             file.id,
           )}">${escapeHtml(file.name)}</button></li>`,
       )
@@ -291,7 +309,7 @@ export class FilePickerScreen extends HTMLElement {
         ${this.#recentFiles
           .map(
             (file) =>
-              `<li><button type="button" class="picker__item" data-id="${escapeHtml(
+              `<li><button type="button" class="picker__item ui-button" data-id="${escapeHtml(
                 file.id,
               )}">${escapeHtml(file.name)}</button></li>`,
           )

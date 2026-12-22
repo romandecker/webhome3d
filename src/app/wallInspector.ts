@@ -31,80 +31,11 @@ export class WallInspector extends HTMLElement {
   connectedCallback(): void {
     this.innerHTML = `
       <style>
-        .inspector {
-          position: fixed;
-          inset: 0;
-          z-index: 30;
-          display: flex;
-          flex-direction: column;
-          background: #fff;
-          font-family: system-ui, sans-serif;
-        }
-        .inspector.is-hidden {
-          display: none;
-        }
-        .inspector__header {
-          flex: 0 0 auto;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 0.5rem;
-          padding: 10px 12px;
-          background: #222;
-          color: #fff;
-        }
-        .inspector__header button {
-          font-size: 14px;
-          padding: 6px 12px;
-          border: none;
-          border-radius: 4px;
-          background: #444;
-          color: #fff;
-        }
-        .inspector__apply {
-          background: #2f7d32;
-        }
-        .inspector__title {
-          flex: 1;
-          text-align: center;
-          font-weight: 600;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-        .inspector__body {
-          flex: 1 1 auto;
-          overflow-y: auto;
-          padding: 12px;
-          margin: 0;
-        }
-        .inspector__field {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-          margin-bottom: 12px;
-        }
-        .inspector__field-label {
-          font-size: 13px;
-          color: #444;
-        }
-        .inspector__field-input {
-          font-size: 16px;
-          padding: 8px;
-          border: 1px solid #ccc;
-          border-radius: 4px;
-        }
-        .inspector__field-input:disabled {
-          background: #f0f0f0;
-          color: #888;
-        }
-        .inspector__field-input.is-invalid {
-          border-color: #c0392b;
-        }
         .inspector__field--readonly {
           flex-direction: row;
           align-items: center;
           justify-content: space-between;
+          min-height: 44px;
         }
         .inspector__field--readonly[hidden] {
           display: none;
@@ -112,9 +43,9 @@ export class WallInspector extends HTMLElement {
       </style>
       <div class="inspector is-hidden">
         <header class="inspector__header">
-          <button type="button" class="inspector__cancel">Cancel</button>
+          <button type="button" class="inspector__cancel ui-button">Cancel</button>
           <span class="inspector__title">Wall</span>
-          <button type="button" class="inspector__apply">Apply</button>
+          <button type="button" class="inspector__apply ui-button ui-button--primary">Apply</button>
         </header>
         <form class="inspector__body">
           <div class="inspector__field inspector__field--readonly" data-key="arc-extent" hidden>
@@ -219,7 +150,7 @@ export class WallInspector extends HTMLElement {
       labelText.textContent = field.label;
 
       const input = document.createElement("input");
-      input.className = "inspector__field-input";
+      input.className = "inspector__field-input ui-field";
       input.type = "text";
       input.inputMode = "decimal";
       input.value = field.value;

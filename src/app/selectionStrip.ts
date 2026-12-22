@@ -54,42 +54,32 @@ export class SelectionStrip extends HTMLElement {
     this.innerHTML = `
       <style>
         .selection-strip {
-          position: fixed;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          z-index: 10;
-          box-sizing: border-box;
           height: ${SELECTION_STRIP_HEIGHT_PX}px;
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
-          padding: 0 12px;
-          background: #222;
-          color: #fff;
-          font-size: 14px;
+          cursor: default;
         }
         .selection-strip.is-hidden {
           display: none;
         }
         .selection-strip__label {
-          font-weight: 600;
+          font-weight: 700;
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
         }
         .selection-strip__measurement {
           flex: 1;
-          color: #ccc;
+          color: var(--soft);
         }
         .selection-strip__chevron {
-          color: #ccc;
+          color: var(--green);
+          font-size: 26px;
+          line-height: 1;
         }
         .selection-strip__chevron.is-hidden {
           visibility: hidden;
         }
       </style>
-      <div class="selection-strip is-hidden">
+      <div class="selection-strip ui-bottom-bar is-hidden">
         <span class="selection-strip__label"></span>
         <span class="selection-strip__measurement"></span>
         <span class="selection-strip__chevron" aria-hidden="true">&rsaquo;</span>

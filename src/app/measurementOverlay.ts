@@ -52,15 +52,15 @@ export class MeasurementOverlay extends HTMLElement {
       <style>
         .measurement-overlay {
           position: absolute;
-          top: 32px;
+          top: var(--bar-height);
           left: 0;
           width: 100%;
-          height: calc(100% - 32px);
+          height: calc(100% - var(--bar-height));
           pointer-events: none;
           z-index: 6;
         }
         .measurement-overlay.has-bar {
-          height: calc(100% - 32px - ${SELECTION_STRIP_HEIGHT_PX}px);
+          height: calc(100% - var(--bar-height) - ${SELECTION_STRIP_HEIGHT_PX}px);
         }
         .measurement-overlay.is-hidden {
           display: none;
@@ -119,11 +119,13 @@ export class MeasurementOverlay extends HTMLElement {
           left: 50%;
           transform: translate(-50%, calc(-50% - 28px));
           white-space: nowrap;
-          background: #222;
-          color: #fff;
-          padding: 4px 8px;
-          border-radius: 4px;
-          font-size: 12px;
+          background: var(--field);
+          color: var(--ink);
+          box-shadow: var(--shadow);
+          padding: 5px 10px;
+          border-radius: var(--radius-s);
+          font-size: 13px;
+          font-weight: 600;
         }
         .measurement-overlay__label.is-hidden {
           display: none;
@@ -134,32 +136,15 @@ export class MeasurementOverlay extends HTMLElement {
           bottom: calc(16px + env(safe-area-inset-bottom, 0px));
           transform: translateX(-50%);
           display: flex;
-          gap: 8px;
+          gap: 4px;
+          padding: 4px;
+          border-radius: var(--radius);
+          background: var(--field);
+          box-shadow: var(--shadow);
           pointer-events: auto;
         }
         .measurement-overlay__controls.is-hidden {
           display: none;
-        }
-        .measurement-overlay__controls button {
-          font-size: 14px;
-          padding: 8px 16px;
-          border: none;
-          border-radius: 4px;
-          background: #444;
-          color: #fff;
-        }
-        .measurement-overlay__confirm {
-          background: #2e7d32;
-        }
-        .measurement-overlay__cancel {
-          background: #555;
-        }
-        /* Same on/off convention as the toolbar's own .is-active (see
-           viewerScreen.ts) — orange-on-black when engaged, so a toggle looks
-           the same whether it lives in the toolbar or a tool's own controls. */
-        .measurement-overlay__snap-toggle.is-active {
-          background: #ff9800;
-          color: #000;
         }
       </style>
       <div class="measurement-overlay is-hidden">
@@ -172,9 +157,9 @@ export class MeasurementOverlay extends HTMLElement {
         <div class="measurement-overlay__pin is-hidden">✕</div>
         <div class="measurement-overlay__label is-hidden"></div>
         <div class="measurement-overlay__controls is-hidden">
-          <button type="button" class="measurement-overlay__snap-toggle">Snap</button>
-          <button type="button" class="measurement-overlay__confirm">Confirm</button>
-          <button type="button" class="measurement-overlay__cancel">Cancel</button>
+          <button type="button" class="measurement-overlay__snap-toggle ui-button">Snap</button>
+          <button type="button" class="measurement-overlay__confirm ui-button ui-button--primary">Confirm</button>
+          <button type="button" class="measurement-overlay__cancel ui-button">Cancel</button>
         </div>
       </div>
     `;

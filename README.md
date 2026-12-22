@@ -86,6 +86,20 @@ starts and stops `vite --port 5183` automatically — no need to start the dev
 server yourself first). Both ports are registered as OAuth origins (see
 "Setting up Google Drive integration" below) since both get used in practice.
 
+### Look
+
+`src/app/theme.css` holds the shared look: colour variables, radii, shadows,
+the Figtree font, and the classes for buttons, fields, dialogs, bottom bars and
+inspectors. The colours follow the light or dark setting of the system.
+
+- Use the variables. Do not write colour values in a component.
+- Use `ui-button` with `ui-button--primary` or `ui-button--outline`, `ui-field`,
+  `ui-dialog` and `ui-icon`. Icons live in `src/app/icons.ts`.
+- Keep only layout in the `<style>` block of a component.
+- The views start at `--bar-height`, the real height of the toolbar.
+- The plan and the 3D scene stay white in dark mode. The engine reads the font
+  and colours of `#home-plan`, so `viewerScreen.ts` sets them there.
+
 ### Deploying
 
 CI/CD (`.github/workflows/deploy.yml`) auto-deploys every push to `main` to

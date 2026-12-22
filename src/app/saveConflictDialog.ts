@@ -15,18 +15,8 @@ export class SaveConflictDialog extends HTMLElement {
   connectedCallback(): void {
     this.innerHTML = `
       <style>
-        dialog.save-conflict-dialog {
-          border: none;
-          border-radius: 0.5rem;
-          padding: 1rem 1.5rem 1.5rem;
-          max-width: 320px;
-          font-family: system-ui, sans-serif;
-        }
-        dialog.save-conflict-dialog::backdrop {
-          background: rgba(0, 0, 0, 0.4);
-        }
         dialog.save-conflict-dialog p {
-          font-size: 0.9rem;
+          margin: 0 0 16px;
         }
         dialog.save-conflict-dialog .choices {
           display: flex;
@@ -34,18 +24,20 @@ export class SaveConflictDialog extends HTMLElement {
           gap: 0.5rem;
         }
         dialog.save-conflict-dialog button {
-          padding: 0.5rem 0.75rem;
+          min-height: 48px;
+          padding: 8px 14px;
         }
         dialog.save-conflict-dialog .overwrite {
-          color: #b00020;
+          border-color: var(--danger);
+          color: var(--danger);
         }
       </style>
-      <dialog class="save-conflict-dialog">
+      <dialog class="save-conflict-dialog ui-dialog">
         <p>This file changed on Google Drive since you opened it. Overwriting it would lose those changes.</p>
         <div class="choices">
-          <button type="button" class="discard">Discard my edits and reload the latest version</button>
-          <button type="button" class="save-as-new">Save my edits as a new file</button>
-          <button type="button" class="overwrite">Overwrite the Drive file with my edits anyway</button>
+          <button type="button" class="discard ui-button ui-button--outline">Discard my edits and reload the latest version</button>
+          <button type="button" class="save-as-new ui-button ui-button--primary">Save my edits as a new file</button>
+          <button type="button" class="overwrite ui-button ui-button--outline">Overwrite the Drive file with my edits anyway</button>
         </div>
       </dialog>
     `;

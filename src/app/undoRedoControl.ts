@@ -1,9 +1,10 @@
+import { REDO_ICON, UNDO_ICON } from "./icons.ts";
 import { SELECTION_STRIP_HEIGHT_PX } from "./selectionStrip.ts";
 
 /**
  * Floating touch/mouse equivalent of the keyboard undo/redo shortcuts (#21)
- * — see issue #22 / the parent spec #20. Icon-only, following the app's
- * existing plain-glyph chrome (⚙ settings, ← Files): ↶ undo, ↷ redo.
+ * — see issue #22 / the parent spec #20. Icon-only, with the
+ * icons of icons.ts.
  *
  * Purely presentational — viewerScreen.ts owns the actual undo()/redo()
  * calls and feeds this element's `update()` from the same reactive
@@ -36,22 +37,22 @@ export class UndoRedoControl extends HTMLElement {
           display: none;
         }
         .undo-redo button {
-          width: 36px;
-          height: 36px;
-          border: none;
+          width: 44px;
+          height: 44px;
+          padding: 0;
           border-radius: 50%;
-          background: #222;
-          color: #fff;
-          font-size: 18px;
-          line-height: 1;
+          background: var(--field);
+          box-shadow: var(--shadow);
         }
+        /* The plan under the button is white, so a faded button stays legible. */
         .undo-redo button:disabled {
-          opacity: 0.4;
+          opacity: 1;
+          color: color-mix(in srgb, var(--soft) 45%, var(--field));
         }
       </style>
       <div class="undo-redo is-hidden">
-        <button type="button" class="undo-redo__undo" title="Undo">↶</button>
-        <button type="button" class="undo-redo__redo" title="Redo">↷</button>
+        <button type="button" class="undo-redo__undo ui-button" title="Undo" aria-label="Undo">${UNDO_ICON}</button>
+        <button type="button" class="undo-redo__redo ui-button" title="Redo" aria-label="Redo">${REDO_ICON}</button>
       </div>
     `;
 

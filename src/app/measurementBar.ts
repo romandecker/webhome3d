@@ -16,36 +16,23 @@ export class MeasurementBar extends HTMLElement {
     this.innerHTML = `
       <style>
         .measurement-bar {
-          position: fixed;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          z-index: 10;
-          box-sizing: border-box;
           height: ${SELECTION_STRIP_HEIGHT_PX}px;
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
-          padding: 0 12px;
-          background: #222;
-          color: #fff;
-          font-size: 14px;
         }
         .measurement-bar.is-hidden {
           display: none;
         }
         .measurement-bar__distance {
           flex: 1;
-          font-weight: 600;
+          font-size: 17px;
+          font-weight: 700;
         }
-        .measurement-bar button {
-          font-size: 13px;
-          padding: 6px 12px;
+        .measurement-bar__again {
+          min-height: 40px;
         }
       </style>
-      <div class="measurement-bar is-hidden">
+      <div class="measurement-bar ui-bottom-bar is-hidden">
         <span class="measurement-bar__distance"></span>
-        <button type="button" class="measurement-bar__again">Measure again</button>
+        <button type="button" class="measurement-bar__again ui-button ui-button--outline">Measure again</button>
       </div>
     `;
 

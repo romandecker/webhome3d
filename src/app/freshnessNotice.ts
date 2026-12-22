@@ -109,25 +109,25 @@ export class FreshnessNotice extends HTMLElement {
       /* Hangs below the viewer bar, whatever height the bar wraps to. */
       .freshness {
         position: absolute;
-        top: 100%;
-        left: 0;
-        right: 0;
+        top: calc(100% + 8px);
+        left: 8px;
+        right: 8px;
+        max-width: 560px;
+        margin: 0 auto;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
+        justify-content: flex-end;
         gap: 0.5rem;
-        padding: 6px 10px;
-        font-size: 12px;
-        background: #fff3cd;
-        color: #222;
+        padding: 8px 10px 8px 14px;
+        border-radius: var(--radius);
+        background: var(--notice);
+        color: var(--ink);
+        box-shadow: var(--shadow);
+        font-size: 14px;
       }
       .freshness span {
-        flex: 1;
-      }
-      .freshness button {
-        font-size: 12px;
-        min-height: 28px;
-        padding: 4px 8px;
+        flex: 1 1 12rem;
       }
     `;
     const bar = document.createElement("div");
@@ -139,7 +139,7 @@ export class FreshnessNotice extends HTMLElement {
     for (const { className, label, run } of actions) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = className;
+      button.className = `${className} ui-button ui-button--outline`;
       button.textContent = label;
       button.addEventListener("click", run);
       bar.append(button);

@@ -21,35 +21,47 @@ export class SettingsDialog extends HTMLElement {
   connectedCallback(): void {
     this.innerHTML = `
       <style>
-        dialog.settings-dialog {
-          border: none;
-          border-radius: 0.5rem;
-          padding: 1rem 1.5rem 1.5rem;
-          min-width: 260px;
-          font-family: system-ui, sans-serif;
-        }
-        dialog.settings-dialog::backdrop {
-          background: rgba(0, 0, 0, 0.4);
+        dialog.settings-dialog h2 {
+          margin: 0 0 14px;
+          font-size: 26px;
+          line-height: 1.1;
         }
         dialog.settings-dialog fieldset {
-          border: 1px solid #ccc;
-          border-radius: 0.375rem;
-          margin: 0 0 1rem;
+          margin: 0 0 14px;
+          padding: 2px 14px 6px;
+          border: 1px solid var(--line);
+          border-radius: var(--radius);
+        }
+        dialog.settings-dialog legend {
+          padding: 0 6px;
+          color: var(--soft);
+          font-size: 14px;
+          font-weight: 600;
         }
         dialog.settings-dialog label {
           display: flex;
           align-items: center;
-          gap: 0.5rem;
-          margin: 0.4rem 0;
+          gap: 0.75rem;
+          min-height: 44px;
+        }
+        dialog.settings-dialog input {
+          margin: 0;
+          accent-color: var(--green);
+        }
+        dialog.settings-dialog input:is([type="radio"], [type="checkbox"]) {
+          width: 20px;
+          height: 20px;
         }
         dialog.settings-dialog input[type="range"] {
           flex: 1;
+          min-width: 0;
+          height: 44px;
         }
         dialog.settings-dialog .close {
-          padding: 0.4rem 1rem;
+          width: 100%;
         }
       </style>
-      <dialog class="settings-dialog">
+      <dialog class="settings-dialog ui-dialog">
         <form method="dialog">
           <h2>Settings</h2>
 
@@ -71,7 +83,7 @@ export class SettingsDialog extends HTMLElement {
             </label>
           </fieldset>
 
-          <button type="submit" class="close">Close</button>
+          <button type="submit" class="close ui-button ui-button--primary">Close</button>
         </form>
       </dialog>
     `;

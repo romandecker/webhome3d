@@ -37,6 +37,7 @@ import type { RoomInspector } from "./roomInspector.ts";
 import "./roomInspector.ts";
 import type { MeasurementOverlay } from "./measurementOverlay.ts";
 import "./measurementOverlay.ts";
+import { MEASURE_ICON, SETTINGS_ICON } from "./icons.ts";
 import type { MeasurementBar } from "./measurementBar.ts";
 import "./measurementBar.ts";
 import {
@@ -84,6 +85,7 @@ type ViewMode = "2d" | "3d" | "garden";
  */
 export class PlanViewerScreen extends HTMLElement {
   #viewerEl!: HTMLElement;
+  #barObserver: ResizeObserver | null = null;
   #statusEl!: HTMLElement;
   #scratchIndicatorEl!: HTMLElement;
   #planEl!: HTMLElement;
@@ -148,9 +150,15 @@ export class PlanViewerScreen extends HTMLElement {
   connectedCallback(): void {
     this.innerHTML = `
       <style>
+        /* White behind the plan and the 3D scene, in dark mode too. */
         .viewer {
+          --bar-height: 48px;
           position: relative;
           height: 100%;
+          background: #fff;
+        }
+        .viewer.is-garden {
+          background: var(--field);
         }
         .viewer__bar {
           position: fixed;
@@ -158,50 +166,110 @@ export class PlanViewerScreen extends HTMLElement {
           left: 0;
           right: 0;
           z-index: 10;
+          box-sizing: border-box;
           display: flex;
+          flex-wrap: wrap;
           align-items: center;
-          gap: 0.5rem;
-          background: #222;
-          color: #fff;
-          padding: 6px 10px;
-          font-size: 12px;
+          gap: 0 4px;
+          padding: max(2px, env(safe-area-inset-top, 0px)) max(6px, env(safe-area-inset-right, 0px))
+            2px max(6px, env(safe-area-inset-left, 0px));
+          border-bottom: 1px solid var(--line);
+          background: var(--field);
+          box-shadow: var(--shadow);
+          font-size: 14px;
         }
         .viewer__status {
-          flex: 1;
+          flex: 1 1 10rem;
+          padding: 0 6px;
+          color: var(--soft);
+          font-size: 12px;
+          line-height: 1.3;
           white-space: pre-wrap;
         }
-        /* A phone has no room for the status beside all the buttons. It gets
-           its own row, so the Garden button stays on screen. */
-        @media (max-width: 600px) {
-          .viewer__bar {
-            flex-wrap: wrap;
-          }
-          .viewer__status {
-            flex-basis: 100%;
-            order: 1;
-          }
+        .viewer__status.is-error {
+          color: var(--danger);
+          font-weight: 600;
         }
         .viewer__bar button {
-          font-size: 12px;
-          padding: 4px 8px;
-          min-width: 32px;
-          min-height: 28px;
-          border: none;
-          border-radius: 4px;
-          background: #444;
-          color: #fff;
-          line-height: 1;
+          min-width: 40px;
+          padding: 0 8px;
         }
-        .viewer__bar button.is-active {
-          background: #ff9800;
-          color: #000;
+        .viewer__back {
+          white-space: nowrap;
         }
-        .viewer__bar button:disabled {
-          opacity: 0.4;
+        .viewer__save {
+          border-color: var(--green);
         }
+        .viewer__save:disabled {
+          border-color: var(--edge);
+        }
+        /* The view switch. The current view is the green segment. In 2D and
+           3D it has no button, so CSS draws it. */
+        .viewer__views {
+          display: flex;
+          align-items: center;
+          border-radius: var(--radius);
+          background: var(--hover);
+        }
+        .viewer__views button {
+          border-width: 3px;
+          border-radius: var(--radius);
+          background-clip: padding-box;
+        }
+        .viewer__views::before,
+        .viewer__views::after {
+          display: none;
+          box-sizing: border-box;
+          min-width: 38px;
+          height: 38px;
+          margin: 3px;
+          border-radius: var(--radius-s);
+          background: var(--green);
+          color: var(--on-green);
+          font-weight: 700;
+          line-height: 38px;
+          text-align: center;
+        }
+        .viewer:not(.is-garden):has(.viewer__3d.is-hidden) .viewer__views::before {
+          content: "2D";
+          display: block;
+        }
+        .viewer:not(.is-garden):has(.viewer__3d:not(.is-hidden)) .viewer__views::after {
+          content: "3D";
+          display: block;
+          order: 1;
+        }
+        .viewer__garden {
+          order: 2;
+        }
+        /* Edits happen mid-drag. The note floats, so that the bar keeps its
+           height and the plan does not move under the finger. */
         .viewer__scratch-indicator {
-          font-style: italic;
-          opacity: 0.8;
+          position: fixed;
+          left: max(12px, env(safe-area-inset-left, 0px));
+          bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+          max-width: calc(100vw - 132px);
+          box-sizing: border-box;
+          padding: 6px 12px;
+          border: 1px solid var(--line);
+          border-radius: var(--radius);
+          background: var(--field);
+          box-shadow: var(--shadow);
+          color: var(--soft);
+          font-size: 12px;
+          pointer-events: none;
+        }
+        .viewer:has(.has-selection-strip, .has-measurement-bar) .viewer__scratch-indicator {
+          bottom: calc(${SELECTION_STRIP_HEIGHT_PX}px + 18px + env(safe-area-inset-bottom, 0px));
+        }
+        .viewer:has(.measurement-overlay__controls:not(.is-hidden)) .viewer__scratch-indicator {
+          bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+        }
+        /* Garden view has its own controls at the bottom. */
+        .viewer.is-garden .viewer__scratch-indicator {
+          position: static;
+          max-width: none;
+          box-shadow: none;
         }
         .viewer__scratch-indicator.is-hidden {
           display: none;
@@ -209,19 +277,26 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer__camera.is-hidden {
           display: none;
         }
+        /* A quiet field with a small chevron, to leave room for the name. */
         .viewer__level {
-          font-size: 12px;
-          padding: 4px 6px;
-          min-height: 28px;
+          appearance: none;
+          flex: 0 1 auto;
           min-width: 0;
-          max-width: 84px;
+          max-width: 140px;
+          padding: 0 16px 0 8px;
+          border-color: transparent;
+          background-color: var(--hover);
+          background-image:
+            linear-gradient(45deg, transparent 50%, var(--soft) 50%),
+            linear-gradient(-45deg, transparent 50%, var(--soft) 50%);
+          background-position: right 9px center, right 5px center;
+          background-size: 4px 4px;
+          background-repeat: no-repeat;
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
-          border: none;
-          border-radius: 4px;
-          background: #444;
-          color: #fff;
+          font-size: 14px;
+          font-weight: 600;
         }
         .viewer__level.is-hidden {
           display: none;
@@ -230,18 +305,95 @@ export class PlanViewerScreen extends HTMLElement {
           display: none;
         }
         .viewer__save-error {
-          color: #ff6b6b;
+          padding: 0 6px;
+          color: var(--danger);
+          font-size: 13px;
+          font-weight: 600;
         }
         .viewer__save-error:empty {
           display: none;
         }
+        /* A phone has two rows: the buttons, then the status line. */
+        @media (max-width: 600px) {
+          .viewer__bar::after {
+            content: "";
+            flex-basis: 100%;
+            order: 5;
+          }
+          .viewer__bar {
+            column-gap: 2px;
+          }
+          .viewer__bar .viewer__back {
+            order: 0;
+            padding: 0 4px;
+          }
+          .viewer__bar .viewer__measure,
+          .viewer__bar .viewer__settings {
+            min-width: 36px;
+            padding: 0 4px;
+          }
+          /* Takes what is left of the first row, so that the row never wraps. */
+          .viewer__level {
+            order: 1;
+            flex: 1 1 0;
+            max-width: 9rem;
+          }
+          .viewer__measure {
+            order: 2;
+          }
+          .viewer__settings {
+            order: 3;
+          }
+          .viewer__views {
+            order: 4;
+            margin-left: auto;
+          }
+          .viewer__status {
+            order: 6;
+            flex: 1 1 0;
+            min-width: 0;
+            min-height: 2.6em;
+            align-content: center;
+          }
+          .viewer__camera {
+            order: 7;
+          }
+          .viewer__save {
+            order: 8;
+          }
+          .viewer__save-error,
+          .viewer.is-garden .viewer__scratch-indicator {
+            order: 9;
+            flex-basis: 100%;
+          }
+        }
+        /* Narrow phones: smaller text keeps room for the level name. */
+        @media (max-width: 380px) {
+          .viewer__bar {
+            font-size: 13px;
+          }
+          .viewer__bar .viewer__level {
+            padding-left: 6px;
+            font-size: 13px;
+          }
+          .viewer__views .ui-button {
+            padding: 0 3px;
+          }
+        }
+        /* The plan keeps the look it has always had. The engine reads the
+           font and colours of this element and draws the plan with them. */
         .viewer__plan,
         .viewer__3d {
+          color-scheme: light;
           position: absolute;
-          top: 32px;
+          top: var(--bar-height);
           left: 0;
           width: 100%;
-          height: calc(100% - 32px);
+          height: calc(100% - var(--bar-height));
+        }
+        .viewer__plan {
+          color: #000;
+          font: normal 16px system-ui, sans-serif;
         }
         .viewer__to3d,
         .viewer__garden-view {
@@ -267,7 +419,7 @@ export class PlanViewerScreen extends HTMLElement {
           display: block;
         }
         .viewer.is-garden .viewer__to3d {
-          display: inline-block;
+          display: inline-flex;
         }
         .viewer.is-garden .viewer__measure,
         .viewer.is-garden .viewer__level,
@@ -289,7 +441,7 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer__3d.has-selection-strip,
         .viewer__plan.has-measurement-bar,
         .viewer__3d.has-measurement-bar {
-          height: calc(100% - 32px - ${SELECTION_STRIP_HEIGHT_PX}px);
+          height: calc(100% - var(--bar-height) - ${SELECTION_STRIP_HEIGHT_PX}px);
         }
         .viewer__plan.is-hidden,
         .viewer__3d.is-hidden {
@@ -303,18 +455,20 @@ export class PlanViewerScreen extends HTMLElement {
       </style>
       <div class="viewer">
         <div class="viewer__bar">
-          <button type="button" class="viewer__back">← Files</button>
+          <button type="button" class="viewer__back ui-button">← Files</button>
           <div class="viewer__status">loading…</div>
           <span class="viewer__scratch-indicator is-hidden">✎ Scratch edits — lost on reload</span>
           <span class="viewer__save-error"></span>
-          <button type="button" class="viewer__save is-hidden" disabled>Save</button>
-          <button type="button" class="viewer__settings" title="Settings">⚙</button>
-          <button type="button" class="viewer__measure" title="Measure">📏</button>
-          <select class="viewer__level is-hidden" title="Level"></select>
-          <button type="button" class="viewer__camera is-hidden" title="Switch to Visitor view">Visitor</button>
-          <button type="button" class="viewer__toggle">3D</button>
-          <button type="button" class="viewer__to3d">3D</button>
-          <button type="button" class="viewer__garden" title="Switch to Garden view" disabled>Garden</button>
+          <button type="button" class="viewer__save ui-button is-hidden" disabled>Save</button>
+          <button type="button" class="viewer__settings ui-button" title="Settings" aria-label="Settings">${SETTINGS_ICON}</button>
+          <button type="button" class="viewer__measure ui-button" title="Measure" aria-label="Measure">${MEASURE_ICON}</button>
+          <select class="viewer__level ui-field is-hidden" title="Level"></select>
+          <button type="button" class="viewer__camera ui-button ui-button--outline is-hidden" title="Switch to Visitor view">Visitor</button>
+          <div class="viewer__views" role="group" aria-label="View">
+            <button type="button" class="viewer__toggle ui-button">3D</button>
+            <button type="button" class="viewer__to3d ui-button">3D</button>
+            <button type="button" class="viewer__garden ui-button" title="Switch to Garden view" disabled>Garden</button>
+          </div>
           <freshness-notice></freshness-notice>
         </div>
         <div id="home-plan" class="viewer__plan"></div>
@@ -360,6 +514,7 @@ export class PlanViewerScreen extends HTMLElement {
     this.#saveConflictDialog = this.#require("save-conflict-dialog");
     this.#freshnessNotice = this.#require("freshness-notice");
 
+    this.#followBarHeight();
     this.#require(".viewer__back").addEventListener("click", () => {
       history.back();
     });
@@ -442,10 +597,29 @@ export class PlanViewerScreen extends HTMLElement {
 
   disconnectedCallback(): void {
     window.removeEventListener("keydown", this.#handleKeydown);
+    this.#barObserver?.disconnect();
     this.#unsubscribeUndoRedo?.();
     this.#stopMeasurementLoop();
     this.#closeGardenView();
     if (this.#objectUrl) URL.revokeObjectURL(this.#objectUrl);
+  }
+
+  /**
+   * The views start below the toolbar, whatever height it wraps to. The
+   * engine resizes its canvases only on a window "resize" event.
+   */
+  #followBarHeight(): void {
+    const bar = this.#require<HTMLElement>(".viewer__bar");
+    let height = 0;
+    this.#barObserver = new ResizeObserver(() => {
+      // Not offsetHeight: it rounds, and leaves a gap or an overlap.
+      const next = bar.getBoundingClientRect().height;
+      if (next === height) return;
+      height = next;
+      this.#viewerEl.style.setProperty("--bar-height", `${height}px`);
+      window.dispatchEvent(new Event("resize"));
+    });
+    this.#barObserver.observe(bar);
   }
 
   /**
@@ -511,6 +685,7 @@ export class PlanViewerScreen extends HTMLElement {
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         this.#statusEl.textContent = `Error: ${message}`;
+        this.#statusEl.classList.add("is-error");
         console.error(error);
       });
     // Not revoked here: the engine treats embedded resources (textures,
