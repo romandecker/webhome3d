@@ -550,8 +550,20 @@ declare module "sweethome3dts/HomePieceOfFurniture3D" {
 
 declare module "sweethome3dts/ModelManager" {
   import type { Content } from "sweethome3dts/SweetHome3D";
+  import type { Node3D } from "sweethome3dts/scene3d";
+  import type { URLContent } from "sweethome3dts/URLContent";
   export class ModelManager {
     static getInstance(): ModelManager;
+    // Reads the model without the cache of loadModel. The tests use it.
+    load(
+      content: URLContent,
+      synchronous: boolean,
+      observer: {
+        modelLoaded(model: Node3D): void;
+        modelError(error: unknown): void;
+        progression(): void;
+      },
+    ): void;
     // The cache of loaded models, keyed by content URL.
     loadedModelNodes: Record<string, unknown>;
     loadModel(
@@ -659,6 +671,15 @@ declare module "sweethome3dts/URLContent" {
   export class HomeURLContent extends URLContent {
     constructor(url: string);
   }
+
+  // The tests replace getZIP, to read a zip from memory.
+  export const ZIPTools: {
+    getZIP(
+      url: string,
+      synchronous: boolean,
+      observer: { zipReady(zip: unknown): void },
+    ): void;
+  };
 }
 
 declare module "sweethome3dts/LengthUnit" {
@@ -780,5 +801,27 @@ declare module "sweethome3dts/HomeComponent3D" {
     getHTMLElement(): HTMLElement;
     dispose(): void;
     updateViewPlatformTransform(camera: unknown, updateWithAnimation: boolean): void;
+  }
+}
+
+// JSZip 2, the version that the engine uses. It has no types. The tests
+// and the garden conversion script use it directly.
+declare module "jszip" {
+  interface ZipEntry {
+    asText(): string;
+    asNodeBuffer(): Buffer;
+  }
+  export default class JSZip {
+    constructor(data?: Buffer);
+    files: Record<string, ZipEntry>;
+    file(name: string): ZipEntry | null;
+    file(
+      name: string,
+      content: Buffer | string,
+      options?: { binary?: boolean; base64?: boolean },
+    ): this;
+    remove(name: string): this;
+    generate(options: { type: "uint8array" }): Uint8Array;
+    generate(options: { type: "nodebuffer"; compression: "DEFLATE" }): Buffer;
   }
 }

@@ -244,8 +244,8 @@ been retired, and the project has moved on to building the full app (see
 
 ## Known gotchas found after the spike
 
-Building the real app (past what the spike above exercised) surfaced four
-more genuine engine quirks, in the order they had to be found and fixed:
+Building the real app (past what the spike above exercised) surfaced more
+genuine engine quirks, in the order they had to be found and fixed:
 
 7. Toggling the 2D/3D view left the just-shown canvas blank (0×0) →
    `PlanComponent`/`HomeComponent3D` only recompute their canvas size in
@@ -304,6 +304,16 @@ more genuine engine quirks, in the order they had to be found and fixed:
     smaller patch available since the opacity value and the visibility check
     are both inline in the one method body, not parameters/fields that could
     be overridden independently.
+
+11. Furniture with a `.dae` model showed as a red box, and `ModelManager`
+    reported "Unsupported 3D format". `DAELoader.js` calls `vec2` for texture
+    coordinates, but it does not import `vec2`. The first `TEXCOORD` input
+    threw "vec2 is not defined". `DAELoader` catches all parse errors and
+    empties the scene, so the real error never showed. This also hit models
+    that have no texture image, if they have texture coordinates. Fixed with a
+    global `vec2` in `src/engine/modelLoaderCompat.ts`, which
+    `vendorGlobalCompat.ts` imports. When a `.dae` model shows as a red box, first log
+    the error that `parseEntryScene` catches.
 
 ### Still to build (not part of the spike)
 

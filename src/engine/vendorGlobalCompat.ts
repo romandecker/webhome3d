@@ -3,6 +3,7 @@ import { URLContent, HomeURLContent } from "sweethome3dts/URLContent";
 import { ModelManager } from "sweethome3dts/ModelManager";
 import { Wall3D } from "sweethome3dts/Wall3D";
 import { HomeXMLHandler, type SaxAttributes } from "sweethome3dts/SweetHome3D";
+import "./modelLoaderCompat.js";
 
 /**
  * Upstream gap workaround, applied once as a side effect.

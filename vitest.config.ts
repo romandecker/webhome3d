@@ -9,6 +9,9 @@ export default mergeConfig(
   defineConfig({
     test: {
       environment: "node",
+      // The vendored model loaders use the XML parser, whose imports have no
+      // file extension. Node cannot resolve them, so Vite must transform it.
+      server: { deps: { inline: ["@flyskypie/xml-sax-parser"] } },
       // FilePickerScreen needs real HTMLElement/customElements globals to
       // test its DOM wiring; every other test stays on the faster plain-node
       // environment. PlanViewerScreen can't get the same treatment — it
