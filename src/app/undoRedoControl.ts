@@ -3,7 +3,7 @@ import { SELECTION_STRIP_HEIGHT_PX } from "./selectionStrip.ts";
 
 /**
  * Floating touch/mouse equivalent of the keyboard undo/redo shortcuts (#21)
- * — see issue #22 / the parent spec #20. Icon-only, with the
+ * (see issue #22 / the parent spec #20). Icon-only, with the
  * icons of icons.ts.
  *
  * Purely presentational — viewerScreen.ts owns the actual undo()/redo()
