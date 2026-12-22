@@ -96,3 +96,24 @@ export function hashText(text: string): number {
   for (const char of text) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
   return hash >>> 0;
 }
+
+/** Moves all sides of a closed outline by `distance`, outwards if positive. */
+export function offsetOutline(outline: readonly Point[], distance: number): Point[] {
+  const outwards = signedArea(outline) >= 0 ? 1 : -1;
+  const count = outline.length;
+  const normalOf = (from: Point, to: Point): Point => {
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+    return [((to[1] - from[1]) / length) * outwards, (-(to[0] - from[0]) / length) * outwards];
+  };
+  return outline.map((point, i) => {
+    const a = normalOf(outline[(i + count - 1) % count]!, point);
+    const b = normalOf(point, outline[(i + 1) % count]!);
+    // Limits the corner length of very sharp angles.
+    const scale = distance / Math.max(0.25, 1 + a[0] * b[0] + a[1] * b[1]);
+    return [point[0] + (a[0] + b[0]) * scale, point[1] + (a[1] + b[1]) * scale];
+  });
+}
+
+export function distanceToOutline(outline: readonly Point[], x: number, y: number): number {
+  return nearestSide(outline, x, y).distance;
+}

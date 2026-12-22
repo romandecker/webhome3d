@@ -31,8 +31,9 @@ export function layoutBed(bed: Bed, plants: ReadonlyMap<string, FullPlant>): Pla
       isInside(bed.outline, x + Math.cos(i * 1.047) * radius, y + Math.sin(i * 1.047) * radius),
     );
   const spots: PlantSpot[] = [];
-  const taken: { x: number; y: number; radius: number; plant: string }[] = [];
+  // The underplanting grows below the main planting, so each layer has its own places.
   for (const mix of [bed.planting, bed.underplanting]) {
+    const taken: { x: number; y: number; radius: number; plant: string }[] = [];
     // Each name once for each unit of weight, to draw with the right odds.
     const pool = Object.entries(mix)
       .filter(([name]) => plants.has(name))

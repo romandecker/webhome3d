@@ -24,6 +24,7 @@ declare module "sweethome3dts/SweetHome3D" {
   }
 
   export interface HomeTexture {
+    getName(): string | null;
     getImage(): Content;
   }
 
@@ -46,6 +47,8 @@ declare module "sweethome3dts/SweetHome3D" {
 
   export class Wall {
     getId(): string;
+    // The outline; the first half is the left side.
+    getPoints(): [number, number][];
     getLevel(): Level | null;
     getLeftSideTexture(): HomeTexture | null;
     getRightSideTexture(): HomeTexture | null;
@@ -114,6 +117,9 @@ declare module "sweethome3dts/SweetHome3D" {
 
   export class Room {
     getId(): string;
+    isFloorVisible(): boolean;
+    getFloorColor(): number | null;
+    isCeilingFlat(): boolean;
     getLevel(): Level | null;
     getFloorTexture(): HomeTexture | null;
     getCeilingTexture(): HomeTexture | null;
@@ -143,6 +149,7 @@ declare module "sweethome3dts/SweetHome3D" {
 
   export class HomePieceOfFurniture {
     getId(): string;
+    getCatalogId(): string | null;
     getLevel(): Level | null;
     isVisible(): boolean;
     getModel(): Content;
@@ -213,6 +220,8 @@ declare module "sweethome3dts/SweetHome3D" {
   }
 
   export class Home {
+    getWallHeight(): number;
+    getCompass(): { getNorthDirection(): number };
     getProperty(name: string): string | null;
     setProperty(name: string, value: string | null): void;
     getLevels(): Level[];
@@ -532,6 +541,7 @@ declare module "sweethome3dts/Room3D" {
       ignoreCeilingPart: boolean,
       waitForLoading: boolean,
     );
+    getUserData(): Room;
   }
 }
 
