@@ -353,7 +353,8 @@ function selectHouse(plan: PlanModel, site: Site, stages: StageSite[], home: Hom
     const uses = stages.map((stage) => stage.looks.get(piece.id)!.kind === "model");
     // A flat sheet on the ground outside is a mark in the plan, not a thing.
     if (piece.height <= MARKING_PIECE_HEIGHT && piece.elevation < 5 && outdoors(piece.x, piece.y)) continue;
-    const part = partOf(uses, standsOnGround(stages[0]!, piece) || roadBesideStreet(site, piece));
+    if (roadBesideStreet(site, piece)) continue;
+    const part = partOf(uses, standsOnGround(stages[0]!, piece));
     if (part) selection.pieces.set(piece.id, part);
   }
   return selection;
