@@ -1,4 +1,4 @@
-import { cpSync, existsSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -31,7 +31,24 @@ export function syncVendorResources(
     }
 
     const destination = join(publicResourcesDir, dir);
+    // A build can run while a dev server serves these files, for example in the
+    // browser tests. So a current copy stays untouched.
+    if (isSame(source, destination)) continue;
     rmSync(destination, { recursive: true, force: true });
     cpSync(source, destination, { recursive: true });
   }
+}
+
+function isSame(source: string, destination: string): boolean {
+  if (!existsSync(destination)) return false;
+  const filesOf = (root: string): string[] =>
+    readdirSync(root, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name).slice(root.length))
+      .sort();
+  const files = filesOf(source);
+  return (
+    files.join("\n") === filesOf(destination).join("\n") &&
+    files.every((file) => readFileSync(join(source, file)).equals(readFileSync(join(destination, file))))
+  );
 }

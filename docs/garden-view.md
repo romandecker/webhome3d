@@ -1,13 +1,5 @@
 # Garden view
 
-> **Status.** This guide describes the behaviour and version 1 of the garden
-> data format. Update it when the code differs.
->
-> Built: the scene, the sky and the sun, shadows, night light, wind, the robot
-> mower and all controls on screen.
->
-> Not built: export and import of garden data, and offline use.
-
 Garden view shows a plan as a realistic, walkable scene: the house, the garden,
 the sun and the seasons. It works for every plan. A plan with garden data shows
 more detail. See
@@ -42,7 +34,9 @@ Rule: garden data never repeats a position or outline that the plan holds.
 
 A change of stage or month rebuilds the garden. A change of time only updates
 the light. The scene uses the current plan, including scratch edits. The user
-cannot edit in Garden view, so a rebuild is not necessary while it is open.
+cannot edit objects in Garden view. An import, an undo and a redo change the
+plan. Then the app builds the view anew. The stage, month, time and position
+stay, if they still exist.
 
 The view in the code offers `getStages`, `getStage`, `setStage`, `getMonth`,
 `setMonth`, `getHour`, `setHour`, `getViewpoints`, `goToViewpoint`, `getPose`,
@@ -83,7 +77,9 @@ the first viewpoint. The month and time sliders change this.
 
 ### Plans without garden data
 
-The scene has a flat lawn, a simple flat roof, sun and seasons. The app estimates
+The scene has a flat lawn, a simple flat roof, sun and seasons. A building
+gets no flat roof if furniture above its walls covers more than half of it. So a
+pitched roof that is furniture stays as it is. The app estimates
 the plot from the size of the plan. The stage switch is hidden. There are no
 invented neighbour houses.
 
@@ -118,6 +114,8 @@ invented neighbour houses.
 | Show names | Button | Button, or key N |
 | Go to a place | Tap the map | Click the map |
 | Child eye height, help | Button "More" | Button "More" |
+| Export, import | Button "More" | Button "More" |
+| Undo, redo | Buttons, if the plan has edits | Buttons, or the usual keys |
 | Release the mouse | Not applicable | Esc |
 
 While the mouse is captured, the left and right arrow keys step aside. The
@@ -129,6 +127,20 @@ counts as a straight one.
 
 A device that draws fewer than four pictures per second also loses the wind
 and the mower. The view then draws only after a change.
+
+## Offline use
+
+The app does not load Garden view at install. After the first opening with a
+network connection, the device keeps the code and the textures. Garden view then
+works offline.
+
+An update of the app loads the new files of Garden view at once, if the device
+used Garden view before. Then it deletes the old files. If the files do not
+load, the old version of the app stays.
+
+The service worker does this, see
+[`gardenCachePlugin.ts`](../src/build/gardenCachePlugin.ts). The development
+server has no service worker.
 
 ## Garden data
 
@@ -142,13 +154,29 @@ Desktop SweetHome3D keeps the property when it saves the plan.
 
 ### Change the garden data
 
-1. Export the garden data from the Garden view menu.
+1. Open Garden view. Tap "More", then "Export garden data". The app downloads
+   `<plan name>-garden.json`.
 2. Change the JSON file.
-3. Import the file. The app lists all problems before it changes the plan.
+3. Tap "More", then "Import garden data", and choose the file.
 4. Save the plan. Only plans from Google Drive have Save.
 
-An import can be undone. The exported file is a working copy. You can delete it
-after the import.
+The app reads the file on the device and checks it first. It lists all errors
+and warnings before the plan changes. With errors, nothing changes. Warnings
+appear after the errors are fixed. With only warnings, you can import or cancel.
+The file can be 2 MB at most.
+
+An import is one edit of the plan. Undo and redo work as for other edits. A file
+with the same data as the plan changes nothing. A plan from a local file has no
+Save, so the import is lost when the plan closes. The exported file is a working
+copy. You can delete it after you save.
+
+A plan without garden data exports a start file. It has an empty `objects` field
+and the field `planObjects`, with the IDs and names of rooms and furniture, and
+the IDs and ends of walls. Copy the IDs that you need into `objects`, `roofs` or
+`facades`. The app ignores `planObjects`, so you can delete it.
+
+If the stored data is not readable JSON, the export holds the stored text as it
+is. So you can repair it.
 
 ### Effect of desktop edits
 

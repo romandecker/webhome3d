@@ -336,6 +336,9 @@ genuine engine quirks, in the order they had to be found and fixed:
 PWA/offline caching, level-switcher UI, and editing UI — tracked as GitHub
 issues.
 
-Garden view, a walkable garden scene, is a prototype. It shows the house only.
-See the [Garden view guide](./docs/garden-view.md). The code is in
-`src/garden/`.
+Garden view shows a plan as a walkable garden scene. It can export and import
+the garden data of a plan. It works offline after its first opening. See the
+[Garden view guide](./docs/garden-view.md). The code is in `src/garden/`.
+
+The e2e test `e2e/offline.spec.ts` makes its own production builds, because the
+dev server has no service worker.

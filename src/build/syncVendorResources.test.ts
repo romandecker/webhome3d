@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -33,6 +33,16 @@ describe("syncVendorResources", () => {
       );
       expect(copied).toBe(`fake-${dir}`);
     }
+  });
+
+  it("leaves a current copy untouched", () => {
+    syncVendorResources(vendorResourcesDir, publicResourcesDir);
+    const copy = join(publicResourcesDir, SYNCED_RESOURCE_DIRS[0]!, "example.png");
+    const written = statSync(copy, { bigint: true }).ino;
+
+    syncVendorResources(vendorResourcesDir, publicResourcesDir);
+
+    expect(statSync(copy, { bigint: true }).ino).toBe(written);
   });
 
   it("overwrites stale files already present at the destination", () => {
