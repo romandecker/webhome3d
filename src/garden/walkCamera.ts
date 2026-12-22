@@ -22,7 +22,7 @@ export interface WalkInput {
 }
 
 export const EYE_HEIGHT_CM = 166;
-export const WALK_SPEED_CM_PER_S = 200;
+export const WALK_SPEED_CM_PER_S = 400;
 /** Vertical angle. A phone held upright needs more, to see enough to the sides. */
 export function fieldOfView(aspect: number): number {
   return aspect < 1 ? 78 : 65;
