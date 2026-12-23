@@ -6,13 +6,15 @@ import { getDriveFileMetadata } from "./driveMetadata.ts";
 import {
   downloadPlan,
   forgetRecentPlan,
+  getGardenState,
   getLastView,
+  rememberGardenState,
   rememberLastView,
   rememberPlan,
   toPlanFile,
 } from "./drivePlans.ts";
-import type { Freshness } from "./freshness.ts";
-import type { FreshnessNotice } from "./freshnessNotice.ts";
+import { checkFreshness, type Freshness } from "./freshness.ts";
+import type { FreshnessHandlers, FreshnessNotice } from "./freshnessNotice.ts";
 import "./freshnessNotice.ts";
 import { loadHomeFromUrl } from "../engine/loadHome.ts";
 import { writeHomeToBlob } from "../engine/homeSerializer.ts";
@@ -37,7 +39,7 @@ import type { RoomInspector } from "./roomInspector.ts";
 import "./roomInspector.ts";
 import type { MeasurementOverlay } from "./measurementOverlay.ts";
 import "./measurementOverlay.ts";
-import { MEASURE_ICON, SETTINGS_ICON } from "./icons.ts";
+import { BACK_ICON, MEASURE_ICON, RELOAD_ICON, SETTINGS_ICON } from "./icons.ts";
 import type { MeasurementBar } from "./measurementBar.ts";
 import "./measurementBar.ts";
 import {
@@ -100,7 +102,7 @@ export class PlanViewerScreen extends HTMLElement {
   #gardenEl!: HTMLElement;
   #gardenMessageEl!: HTMLElement;
   #gardenView: GardenView | null = null;
-  // Where the visitor was, while a new view replaces the old one.
+  // Where the visitor was. A new Garden view goes on from there.
   #gardenState: GardenViewState | undefined;
   #gardenDataDialog!: GardenDataDialog;
   #gardenFileInput!: HTMLInputElement;
@@ -120,6 +122,7 @@ export class PlanViewerScreen extends HTMLElement {
   #measurementState: MeasurementState = idleMeasurement();
   #measurementRafId: number | null = null;
   #saveButton!: HTMLButtonElement;
+  #reloadButton!: HTMLButtonElement;
   #saveErrorEl!: HTMLElement;
   #saveConflictDialog!: SaveConflictDialog;
   #freshnessNotice!: FreshnessNotice;
@@ -312,7 +315,8 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer__level.is-hidden {
           display: none;
         }
-        .viewer__save.is-hidden {
+        .viewer__save.is-hidden,
+        .viewer__reload.is-hidden {
           display: none;
         }
         .viewer__save-error {
@@ -324,67 +328,71 @@ export class PlanViewerScreen extends HTMLElement {
         .viewer__save-error:empty {
           display: none;
         }
-        /* A phone has two rows: the buttons, then the status line. */
-        @media (max-width: 600px) {
-          .viewer__bar::after {
-            content: "";
-            flex-basis: 100%;
-            order: 5;
+        /* A phone has one row, to leave the space to the plan. The status text
+           shows only while the plan loads or after an error. After that, it is
+           in the settings. */
+        @media (max-width: 600px), (max-height: 520px) {
+          .viewer__status.is-loaded:not(.is-error),
+          .viewer.is-garden:has(.viewer__save:not(.is-hidden)) .viewer__scratch-indicator {
+            display: none;
           }
+          .viewer__status:not(.is-error) {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          }
+          .viewer__views {
+            margin-left: auto;
+          }
+          /* Save and Reload share one place. With edits, Save also finds out
+             about a newer version. */
+          .viewer:not(.has-edits) .viewer__save,
+          .viewer.has-edits .viewer__reload {
+            display: none;
+          }
+        }
+        @media (max-width: 600px) {
           .viewer__bar {
             column-gap: 2px;
           }
-          .viewer__bar .viewer__back {
-            order: 0;
-            padding: 0 4px;
-          }
-          .viewer__bar .viewer__measure,
-          .viewer__bar .viewer__settings {
+          .viewer__bar > button {
             min-width: 36px;
             padding: 0 4px;
           }
-          /* Takes what is left of the first row, so that the row never wraps. */
-          .viewer__level {
-            order: 1;
-            flex: 1 1 0;
-            max-width: 9rem;
-          }
-          .viewer__measure {
-            order: 2;
-          }
-          .viewer__settings {
-            order: 3;
-          }
-          .viewer__views {
-            order: 4;
-            margin-left: auto;
+          .viewer__back-label {
+            display: none;
           }
           .viewer__status {
-            order: 6;
             flex: 1 1 0;
             min-width: 0;
-            min-height: 2.6em;
-            align-content: center;
           }
-          .viewer__camera {
-            order: 7;
-          }
-          .viewer__save {
-            order: 8;
-          }
-          .viewer__save-error,
-          .viewer.is-garden .viewer__scratch-indicator {
-            order: 9;
+          .viewer__status.is-error,
+          .viewer.is-garden .viewer__scratch-indicator,
+          .viewer__save-error {
+            order: 1;
             flex-basis: 100%;
           }
+          /* The row has no room for a name. The level floats below it. */
+          .viewer__level {
+            position: absolute;
+            top: calc(100% + 8px);
+            left: max(8px, env(safe-area-inset-left, 0px));
+            max-width: 60vw;
+            border-color: var(--line);
+            background-color: var(--field);
+            box-shadow: var(--shadow);
+          }
+          .viewer.inspector-open .viewer__level {
+            display: none;
+          }
+          /* The button for the camera needs the room. Measure works in 2D. */
+          .viewer:has(.viewer__3d:not(.is-hidden)) .viewer__measure {
+            display: none;
+          }
         }
-        /* Narrow phones: smaller text keeps room for the level name. */
+        /* Narrow phones: smaller text keeps the bar in one row. */
         @media (max-width: 380px) {
           .viewer__bar {
-            font-size: 13px;
-          }
-          .viewer__bar .viewer__level {
-            padding-left: 6px;
             font-size: 13px;
           }
           .viewer__views .ui-button {
@@ -470,11 +478,12 @@ export class PlanViewerScreen extends HTMLElement {
       </style>
       <div class="viewer">
         <div class="viewer__bar">
-          <button type="button" class="viewer__back ui-button">← Files</button>
+          <button type="button" class="viewer__back ui-button" aria-label="Files">${BACK_ICON}<span class="viewer__back-label">Files</span></button>
           <div class="viewer__status">loading…</div>
           <span class="viewer__scratch-indicator is-hidden">✎ Scratch edits — lost on reload</span>
           <span class="viewer__save-error"></span>
           <button type="button" class="viewer__save ui-button is-hidden" disabled>Save</button>
+          <button type="button" class="viewer__reload ui-button is-hidden" title="Reload from Google Drive" aria-label="Reload from Google Drive">${RELOAD_ICON}</button>
           <button type="button" class="viewer__settings ui-button" title="Settings" aria-label="Settings">${SETTINGS_ICON}</button>
           <button type="button" class="viewer__measure ui-button" title="Measure" aria-label="Measure">${MEASURE_ICON}</button>
           <select class="viewer__level ui-field is-hidden" title="Level"></select>
@@ -527,6 +536,7 @@ export class PlanViewerScreen extends HTMLElement {
     this.#measurementOverlay = this.#require("measurement-overlay");
     this.#measurementBar = this.#require("measurement-bar");
     this.#saveButton = this.#require<HTMLButtonElement>(".viewer__save");
+    this.#reloadButton = this.#require<HTMLButtonElement>(".viewer__reload");
     this.#saveErrorEl = this.#require(".viewer__save-error");
     this.#saveConflictDialog = this.#require("save-conflict-dialog");
     this.#freshnessNotice = this.#require("freshness-notice");
@@ -564,7 +574,7 @@ export class PlanViewerScreen extends HTMLElement {
       this.#updateCameraButton();
     });
     this.#require(".viewer__settings").addEventListener("click", () => {
-      this.#settingsDialog.open(this.#settings, (next) => {
+      this.#settingsDialog.open(this.#settings, this.#home ? (this.#statusEl.textContent ?? "") : "", (next) => {
         this.#applySettings(next);
       });
     });
@@ -601,6 +611,7 @@ export class PlanViewerScreen extends HTMLElement {
     this.#saveButton.addEventListener("click", () => {
       void this.#handleSave();
     });
+    this.#reloadButton.addEventListener("click", () => this.#refreshFromDrive());
     // Attached to window, not `this`: the vendored PlanComponent's container
     // is never actually DOM-focusable (see PlanComponent.js — it calls
     // .focus() on touch/mouse press, but never sets a tabindex, so that call
@@ -612,10 +623,15 @@ export class PlanViewerScreen extends HTMLElement {
     // a module-level listener added once and left forever regardless of
     // mount state.
     window.addEventListener("keydown", this.#handleKeydown);
+    // A phone often stops a hidden page without any other event.
+    document.addEventListener("visibilitychange", this.#keepGardenState);
+    window.addEventListener("pagehide", this.#keepGardenState);
   }
 
   disconnectedCallback(): void {
     window.removeEventListener("keydown", this.#handleKeydown);
+    document.removeEventListener("visibilitychange", this.#keepGardenState);
+    window.removeEventListener("pagehide", this.#keepGardenState);
     this.#barObserver?.disconnect();
     this.#unsubscribeUndoRedo?.();
     this.#stopMeasurementLoop();
@@ -655,6 +671,7 @@ export class PlanViewerScreen extends HTMLElement {
   ): void {
     this.#fileName = file.name;
     this.#driveProvenance = driveProvenance;
+    if (driveProvenance) this.#gardenState = getGardenState(driveProvenance.id);
     this.#updateSaveButton();
     if (driveProvenance && freshness) this.#watchFreshness(driveProvenance, freshness);
     const url = URL.createObjectURL(file);
@@ -715,11 +732,25 @@ export class PlanViewerScreen extends HTMLElement {
   }
 
   #watchFreshness(provenance: DriveProvenance, freshness: Promise<Freshness>): void {
-    this.#freshnessNotice.watch(freshness, {
+    this.#freshnessNotice.watch(freshness, this.#freshnessHandlers(provenance));
+  }
+
+  /** Loads the plan again if Drive has a newer version. The page stays. Call it in a tap (see driveAuth.ts). */
+  #refreshFromDrive(): void {
+    const provenance = this.#driveProvenance;
+    if (!provenance || this.#saving) return;
+    this.#freshnessNotice.refresh(
+      checkFreshness(provenance, getAccessToken()),
+      this.#freshnessHandlers(provenance),
+    );
+  }
+
+  #freshnessHandlers(provenance: DriveProvenance): FreshnessHandlers {
+    return {
       isDirty: () => !(this.#mounted?.undoRedo.isClean() ?? true),
       download: () => this.#downloadLatest(provenance),
       onGone: () => void forgetRecentPlan(provenance.id),
-    });
+    };
   }
 
   /** Views that this build does not know stay in 2D. */
@@ -818,6 +849,7 @@ export class PlanViewerScreen extends HTMLElement {
   #updateStatusText(): void {
     const home = this.#home;
     if (!home) return;
+    this.#statusEl.classList.add("is-loaded");
     const levelCount = home.getLevels().length || 1;
     const totalArea = formatTotalFloorArea(home, this.#settings.unit);
     this.#statusEl.textContent =
@@ -873,6 +905,9 @@ export class PlanViewerScreen extends HTMLElement {
     this.#saveButton.classList.toggle("is-hidden", !hasProvenance);
     const isClean = this.#mounted?.undoRedo.isClean() ?? true;
     this.#saveButton.disabled = !hasProvenance || isClean || this.#saving;
+    this.#reloadButton.classList.toggle("is-hidden", !hasProvenance);
+    this.#reloadButton.disabled = this.#saving;
+    this.#viewerEl.classList.toggle("has-edits", !isClean);
   }
 
   /**
@@ -1077,10 +1112,7 @@ export class PlanViewerScreen extends HTMLElement {
     this.#viewerEl.classList.toggle("is-garden", mode === "garden");
     this.#gardenButton.classList.toggle("is-active", mode === "garden");
     if (mode === "garden" && previous !== "garden") void this.#openGardenView();
-    if (mode !== "garden" && previous === "garden") {
-      this.#closeGardenView();
-      this.#gardenState = undefined;
-    }
+    if (mode !== "garden" && previous === "garden") this.#closeGardenView();
     this.#cameraButton.classList.toggle("is-hidden", mode !== "3d");
     // PlanComponent/HomeComponent3D only recompute their canvas size on a
     // window "resize" event (see their windowResizeListener); a CSS
@@ -1131,7 +1163,17 @@ export class PlanViewerScreen extends HTMLElement {
     }
   }
 
+  /** Also for the next time that this Drive plan opens. */
+  #keepGardenState = (): void => {
+    const state = this.#gardenView?.getState();
+    if (!state) return;
+    // A view that still loads has no pose. The one before it has.
+    this.#gardenState = { ...this.#gardenState, ...state };
+    if (this.#driveProvenance) rememberGardenState(this.#driveProvenance.id, this.#gardenState);
+  };
+
   #closeGardenView(): void {
+    this.#keepGardenState();
     this.#gardenVisit++;
     this.#gardenView?.dispose();
     this.#gardenView = null;
@@ -1140,9 +1182,6 @@ export class PlanViewerScreen extends HTMLElement {
   /** Garden view builds its scene once, so a changed plan needs a new one. */
   #reloadGardenView(): void {
     if (this.#mode !== "garden") return;
-    const state = this.#gardenView?.getState();
-    // A view that still loads has no pose. The one before it has.
-    if (state) this.#gardenState = { ...this.#gardenState, ...state };
     this.#closeGardenView();
     void this.#openGardenView();
   }

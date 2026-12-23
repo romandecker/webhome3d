@@ -17,6 +17,7 @@ export class SettingsDialog extends HTMLElement {
   #showBackgroundImageInput!: HTMLInputElement;
   #opacityInput!: HTMLInputElement;
   #signOutButton!: HTMLButtonElement;
+  #planInfoEl!: HTMLElement;
   #current: AppSettings | null = null;
   #onChange: ((settings: AppSettings) => void) | null = null;
 
@@ -63,6 +64,12 @@ export class SettingsDialog extends HTMLElement {
           width: 100%;
           margin-bottom: 10px;
         }
+        dialog.settings-dialog .plan-info {
+          margin: 0 0 14px;
+          color: var(--soft);
+          font-size: 14px;
+          overflow-wrap: anywhere;
+        }
         dialog.settings-dialog [hidden] {
           display: none;
         }
@@ -92,6 +99,7 @@ export class SettingsDialog extends HTMLElement {
             </label>
           </fieldset>
 
+          <p class="plan-info"></p>
           <button type="button" class="sign-out ui-button ui-button--outline">
             Sign out of Google Drive
           </button>
@@ -105,6 +113,7 @@ export class SettingsDialog extends HTMLElement {
     this.#showBackgroundImageInput = this.#require(".show-background-image");
     this.#opacityInput = this.#require(".opacity");
     this.#signOutButton = this.#require(".sign-out");
+    this.#planInfoEl = this.#require(".plan-info");
     this.#signOutButton.addEventListener("click", () => {
       signOutOfDrive();
       this.#signOutButton.hidden = true;
@@ -127,7 +136,9 @@ export class SettingsDialog extends HTMLElement {
     });
   }
 
-  open(current: AppSettings, onChange: (settings: AppSettings) => void): void {
+  /** `planInfo` is the status text of the plan. A phone has no room for it in the toolbar. */
+  open(current: AppSettings, planInfo: string, onChange: (settings: AppSettings) => void): void {
+    this.#planInfoEl.textContent = planInfo;
     this.#current = current;
     this.#onChange = onChange;
     this.#unitInputs.forEach((input) => {

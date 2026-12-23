@@ -16,7 +16,11 @@ Status: accepted.
 - **The cache stores `modifiedTime` with the file bytes.** This value is the Drive
   provenance of the open plan. A cached entry without it is downloaded again.
 - **A successful Save updates the cached copy** and its `modifiedTime`.
-- **The app remembers the last view of each recent plan** and opens it again.
+- **The app remembers the last view of each recent plan** and opens it again. It
+  also remembers the stage, month, time and position of Garden view.
+- **The toolbar has a reload button for Drive plans.** It asks Drive, and
+  downloads the plan only if Drive has a newer version. The page does not reload.
+  On a phone, Save takes the place of this button while the plan has edits.
 
 ## Considered options
 

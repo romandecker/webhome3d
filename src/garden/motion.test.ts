@@ -97,4 +97,20 @@ describe("motion", () => {
     for (let i = 0; i < 100; i++) motion.zoom(1);
     expect(motion.pose().height).toBe(4500);
   });
+
+  it("climbs and sinks with a swipe, but only in the view from above", () => {
+    const motion = createMotion();
+    motion.teleport({ x: 0, z: 0, yaw: 0, pitch: -1, height: 2000 }, open);
+
+    motion.climb(50);
+    expect(motion.pose().height).toBeGreaterThan(2300);
+    motion.climb(-50);
+    expect(motion.pose().height).toBeCloseTo(2000);
+    motion.climb(-5000);
+    expect(motion.pose().height).toBe(400);
+
+    motion.land(0, 0, open);
+    motion.climb(50);
+    expect(motion.pose().height).toBeUndefined();
+  });
 });

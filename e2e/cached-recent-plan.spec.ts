@@ -260,3 +260,61 @@ test("remembers Garden view only after it has loaded", async ({ page }) => {
   await gardenLoaded();
   await expect(page.locator("#home-plan")).toBeHidden();
 });
+
+test("the reload button loads a changed plan without a new page", async ({ page }) => {
+  const drive = await openedOnce(page);
+  await openRecent(page);
+  await expect(page.locator(`${NOTICE} .freshness`)).toHaveCount(0);
+  await page.evaluate(() => Object.assign(window, { samePage: true }));
+  const reload = page.getByRole("button", { name: "Reload from Google Drive" });
+
+  await reload.click();
+  await expect(page.locator(NOTICE)).toContainText("latest version");
+  expect(drive.downloads).toBe(1);
+
+  drive.modifiedTime = "2026-02-01T00:00:00.000Z";
+  await reload.click();
+  await expect.poll(() => cachedModifiedTime(page)).toBe(drive.modifiedTime);
+  await expect(page.locator(STATUS_SELECTOR)).toContainText("Loaded", { timeout: 30_000 });
+  expect(drive.downloads).toBe(2);
+  expect(await page.evaluate(() => "samePage" in window)).toBe(true);
+
+  // On a phone, Save takes the place of the button while the plan has edits.
+  await editPlan(page);
+  await expect(reload).toBeHidden();
+});
+
+test("Garden view goes on at the same place and time after a page reload and a plan reload", async ({ page }) => {
+  test.setTimeout(180_000);
+  const loaded = () =>
+    page.waitForFunction(
+      () => document.querySelector("plan-viewer-screen")!.getGardenView()?.getStats() != null,
+      undefined,
+      { timeout: 90_000 },
+    );
+  const state = () =>
+    page.evaluate(() => document.querySelector("plan-viewer-screen")!.getGardenView()!.getState());
+  const drive = await openedOnce(page);
+  await openRecent(page);
+  await page.click("plan-viewer-screen .viewer__garden");
+  await loaded();
+  await page.evaluate(() => {
+    const view = document.querySelector("plan-viewer-screen")!.getGardenView()!;
+    view.setMonth(10);
+    view.setHour(9.5);
+    view.setPose({ x: 700, z: 1500, yaw: 0.7, pitch: -0.5, height: 1200 });
+  });
+  const before = await state();
+
+  await page.reload();
+  await openRecent(page);
+  await loaded();
+  expect(await state()).toEqual(before);
+
+  drive.modifiedTime = "2026-02-01T00:00:00.000Z";
+  await page.evaluate(() => Object.assign(document.querySelector("plan-viewer-screen")!, { old: true }));
+  await page.getByRole("button", { name: "Reload from Google Drive" }).click();
+  await page.waitForFunction(() => !("old" in document.querySelector("plan-viewer-screen")!));
+  await loaded();
+  expect(await state()).toEqual(before);
+});

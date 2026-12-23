@@ -1,5 +1,8 @@
 import type { Freshness } from "./freshness.ts";
 
+/** How long "This is the latest version." shows. */
+const CURRENT_NOTE_MS = 3000;
+
 export interface FreshnessHandlers {
   /** True if the open plan has unsaved edits. */
   isDirty(): boolean;
@@ -12,7 +15,7 @@ export interface FreshnessHandlers {
 /**
  * The banner of docs/adr/0015: it shows that the open plan is a cached copy,
  * and offers a reload if Drive has a newer version. It never reloads by
- * itself. Results that arrive after the viewer left the page, or after
+ * itself, only after a tap on Reload here or in the toolbar (`refresh()`). Results that arrive after the viewer left the page, or after
  * `dismiss()`, are ignored.
  */
 export class FreshnessNotice extends HTMLElement {
@@ -31,13 +34,27 @@ export class FreshnessNotice extends HTMLElement {
       if (freshness === "unknown") {
         this.#show("Cached copy. Could not check for a newer version.", this.#closeAction());
       }
-      if (freshness === "gone") {
-        handlers.onGone();
-        this.#show(
-          "This plan is no longer on Google Drive. It was removed from Recent.",
-          this.#closeAction(),
-        );
+      if (freshness === "gone") this.#showGone();
+    });
+  }
+
+  /** The user asked for the latest version. A newer one loads without another tap. */
+  refresh(check: Promise<Freshness>, handlers: FreshnessHandlers): void {
+    const generation = ++this.#generation;
+    this.#handlers = handlers;
+    this.#show("Checking for a newer version…");
+
+    void check.then((freshness) => {
+      if (this.#isStale(generation)) return;
+      if (freshness === "current") {
+        this.#show("This is the latest version.");
+        setTimeout(() => {
+          if (!this.#isStale(generation)) this.#hide();
+        }, CURRENT_NOTE_MS);
       }
+      if (freshness === "newer") this.#requestReload();
+      if (freshness === "unknown") this.#show("Could not check for a newer version.", this.#closeAction());
+      if (freshness === "gone") this.#showGone();
     });
   }
 
@@ -51,14 +68,21 @@ export class FreshnessNotice extends HTMLElement {
     this.#show(problem ?? "Newer version available.", {
       className: "reload",
       label: "Reload",
-      run: () => {
-        if (this.#handlers?.isDirty()) {
-          this.#showDiscardWarning(() => void this.#reload(true));
-        } else {
-          void this.#reload(false);
-        }
-      },
+      run: () => this.#requestReload(),
     });
+  }
+
+  #showGone(): void {
+    this.#handlers?.onGone();
+    this.#show("This plan is no longer on Google Drive. It was removed from Recent.", this.#closeAction());
+  }
+
+  #requestReload(): void {
+    if (this.#handlers?.isDirty()) {
+      this.#showDiscardWarning(() => void this.#reload(true));
+    } else {
+      void this.#reload(false);
+    }
   }
 
   #showDiscardWarning(onConfirm: () => void): void {

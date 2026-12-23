@@ -178,7 +178,7 @@ export function openGardenView(
     return found;
   };
 
-  // A view that replaces another one after a change of the plan goes on from it.
+  // The view goes on from an earlier one of the same plan.
   if (restore) {
     if (stages.some((stage) => stage.id === restore.stage)) stageId = restore.stage;
     month = restore.month;
@@ -237,14 +237,19 @@ export function openGardenView(
     motion.teleport(pose, motionWorld);
     invalidate();
   };
+  const showFlightTip = (): void => {
+    const flying = motion.pose().height !== undefined;
+    const tip = coarse
+      ? "Tap a place to land there. Swipe with two fingers to go up or down."
+      : "Click a place to land there. Turn the mouse wheel to go up or down.";
+    overlay.setTip(flying ? tip : "");
+  };
   const goToViewpoint = (index: number): void => {
     const view = viewpoints[index];
     if (!view) return;
     teleport(viewpointPose(view));
     overlay.hideInfo();
-    overlay.setTip(
-      view.height === undefined ? "" : `${coarse ? "Tap" : "Click"} a place in the garden to land there`,
-    );
+    showFlightTip();
   };
 
   /** Shows a stage or a month after the screen had a chance to say so. */
@@ -375,6 +380,11 @@ export function openGardenView(
     jump: () => motion.jump(),
     zoom(direction) {
       motion.zoom(direction);
+      invalidate();
+    },
+    flying: () => motion.pose().height !== undefined,
+    climb(pixels) {
+      motion.climb(pixels);
       invalidate();
     },
     close: () => overlay.hideInfo(),
@@ -567,8 +577,10 @@ export function openGardenView(
     rebuild();
 
     const first = viewpoints[0];
-    if (restore?.pose) teleport(restore.pose);
-    else if (first) goToViewpoint(0);
+    if (restore?.pose) {
+      teleport(restore.pose);
+      showFlightTip();
+    } else if (first) goToViewpoint(0);
     else {
       const near = site.buildings.length > 0 ? site.buildings.flat() : site.boundary;
       const box = boundsOf(near);

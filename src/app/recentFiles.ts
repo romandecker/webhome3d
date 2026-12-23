@@ -1,3 +1,6 @@
+import { parseGardenState } from "./gardenState.ts";
+import type { GardenViewState } from "../garden/gardenView.ts";
+
 export interface RecentFile {
   id: string;
   name: string;
@@ -7,6 +10,8 @@ export interface RecentFile {
    * an entry with a view this build does not know stays valid.
    */
   lastView?: string;
+  /** Where the visitor was in Garden view, and the month and the time. */
+  gardenState?: GardenViewState;
 }
 
 const STORAGE_KEY = "webhome3d.recentFiles.v1";
@@ -51,13 +56,16 @@ export function withRecentFile(
   file: RecentFile,
 ): RecentFile[] {
   const rest = files.filter((existing) => existing.id !== file.id);
-  const lastView = file.lastView ?? files.find((existing) => existing.id === file.id)?.lastView;
-  const entry = lastView === undefined ? file : { ...file, lastView };
-  return [entry, ...rest].slice(0, MAX_RECENT_FILES);
+  const known = files.find((existing) => existing.id === file.id);
+  return [{ ...known, ...file }, ...rest].slice(0, MAX_RECENT_FILES);
 }
 
 export function withLastView(files: RecentFile[], id: string, lastView: string): RecentFile[] {
   return files.map((file) => (file.id === id ? { ...file, lastView } : file));
+}
+
+export function withGardenState(files: RecentFile[], id: string, gardenState: GardenViewState): RecentFile[] {
+  return files.map((file) => (file.id === id ? { ...file, gardenState } : file));
 }
 
 /** Removes an entry, e.g. after Drive reports the file is no longer accessible. */
@@ -70,7 +78,7 @@ export function withoutRecentFile(
 
 function sanitizeRecentFiles(parsed: unknown): RecentFile[] {
   if (!Array.isArray(parsed)) return [];
-  return parsed.filter(isRecentFile).slice(0, MAX_RECENT_FILES).map(withValidLastView);
+  return parsed.filter(isRecentFile).slice(0, MAX_RECENT_FILES).map(withValidDetails);
 }
 
 function isRecentFile(value: unknown): value is RecentFile {
@@ -83,8 +91,13 @@ function isRecentFile(value: unknown): value is RecentFile {
   );
 }
 
-/** A bad `lastView` must not remove the whole entry. */
-function withValidLastView(file: RecentFile): RecentFile {
-  const { lastView, ...rest } = file;
-  return typeof lastView === "string" ? file : rest;
+/** A bad `lastView` or `gardenState` must not remove the whole entry. */
+function withValidDetails(file: RecentFile): RecentFile {
+  const { lastView, gardenState, ...rest } = file;
+  const validState = parseGardenState(gardenState);
+  return {
+    ...rest,
+    ...(typeof lastView === "string" && { lastView }),
+    ...(validState && { gardenState: validState }),
+  };
 }

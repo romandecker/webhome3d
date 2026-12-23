@@ -27,6 +27,7 @@ const GARDEN_DATA = {
   viewpoints: [
     { name: "Front", x: 500, y: 1300, lookAt: [500, 0] },
     { name: "Side", x: 1400, y: 100, lookAt: [500, 100] },
+    { name: "Above", x: 500, y: 1300, lookAt: [500, 0], height: 1500 },
   ],
 };
 
@@ -134,6 +135,38 @@ test("one thumb walks while the other one looks around", async ({ page }) => {
   await expect.poll(async () => (await read(page)).pose.z).toBeLessThan(start.z - 30);
   expect((await read(page)).pose.yaw).not.toBeCloseTo(start.yaw, 2);
   await touch("touchEnd", []);
+});
+
+test("two fingers change the height of the view from above", async ({ page }) => {
+  await openGarden(page);
+  await page.getByRole("button", { name: "Got it" }).click();
+  await page.getByRole("button", { name: "Above" }).click();
+  const box = (await page.locator(CANVAS).boundingBox())!;
+  const fingers = (dy: number) => [
+    { id: 1, x: box.x + 120, y: box.y + 250 + dy },
+    { id: 2, x: box.x + 240, y: box.y + 250 + dy },
+  ];
+  const start = (await read(page)).pose;
+  expect(start.height).toBe(1500);
+
+  const touch = await touches(page);
+  await touch("touchStart", fingers(0));
+  for (const dy of [-20, -40, -60]) await touch("touchMove", fingers(dy));
+  await touch("touchEnd", []);
+  const high = (await read(page)).pose;
+  expect(high.height).toBeGreaterThan(1900);
+  // It neither walks, nor turns, nor lands.
+  expect(high).toMatchObject({ x: start.x, z: start.z, yaw: start.yaw, pitch: start.pitch });
+
+  await touch("touchStart", fingers(0));
+  for (const dy of [30, 60, 90]) await touch("touchMove", fingers(dy));
+  await touch("touchEnd", []);
+  expect((await read(page)).pose.height).toBeLessThan(1500);
+
+  // Two fingers that only touch do not land.
+  await touch("touchStart", fingers(0));
+  await touch("touchEnd", []);
+  expect((await read(page)).pose.height).toBeDefined();
 });
 
 test("a tap on the ground walks there", async ({ page }) => {

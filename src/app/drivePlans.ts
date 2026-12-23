@@ -11,11 +11,13 @@ import { cacheOpenedFile, pruneFileCache } from "./fileCache.ts";
 import {
   loadRecentFiles,
   saveRecentFiles,
+  withGardenState,
   withLastView,
   withRecentFile,
   withoutRecentFile,
   type RecentFile,
 } from "./recentFiles.ts";
+import type { GardenViewState } from "../garden/gardenView.ts";
 
 /**
  * Metadata first, then bytes. If the file changes between the two requests,
@@ -64,4 +66,17 @@ export function getLastView(id: string): string | undefined {
 
 export function rememberLastView(id: string, view: string): void {
   saveRecentFiles(withLastView(loadRecentFiles(), id, view));
+}
+
+export function getGardenState(id: string): GardenViewState | undefined {
+  return loadRecentFiles().find((file) => file.id === id)?.gardenState;
+}
+
+/** Runs while the page closes, so a full storage must not throw. */
+export function rememberGardenState(id: string, state: GardenViewState): void {
+  try {
+    saveRecentFiles(withGardenState(loadRecentFiles(), id, state));
+  } catch (error) {
+    console.warn("Could not store the place in Garden view", error);
+  }
 }

@@ -1,7 +1,8 @@
 /**
  * Input of Garden view.
  * Touch: walk on the left half, look on the right half, at the same time. A tap
- * walks there or explains a thing.
+ * walks there or explains a thing. In the view from above, two fingers that
+ * touch the picture together and swipe up or down change the height.
  * Mouse and keyboard: a click captures the mouse, as in a game. Dragging works
  * if the browser refuses that.
  */
@@ -36,6 +37,10 @@ export interface ControlHandlers {
   jump(): void;
   /** The wheel: -1 or 1. */
   zoom(direction: number): void;
+  /** True in the view from above. */
+  flying(): boolean;
+  /** A swipe with two fingers in the view from above, in pixels. Up is positive. */
+  climb(pixels: number): void;
   /** Escape was pressed. */
   close(): void;
   captured(captured: boolean): void;
@@ -59,6 +64,10 @@ interface Finger {
   startY: number;
   travel: number;
   walks: boolean;
+  /** Touches the joystick, not the picture. */
+  onStick: boolean;
+  /** One of two fingers that change the height. It does nothing else until it lifts. */
+  climbs: boolean;
 }
 
 export function attachWalkControls(
@@ -125,8 +134,18 @@ export function attachWalkControls(
     } catch {
       // A synthetic pointer of a test cannot be captured.
     }
+    // A finger that already walks or looks goes on with that.
+    const partner =
+      onStick || !handlers.flying()
+        ? undefined
+        : [...fingers.values()].find((finger) => finger.climbs || (!finger.onStick && finger.travel < TAP_SLOP_PX));
+    if (partner) {
+      partner.climbs = true;
+      partner.walks = false;
+    }
     const rect = element.getBoundingClientRect();
     const walks =
+      !partner &&
       event.pointerType !== "mouse" &&
       (onStick || event.clientX < rect.left + rect.width / 2) &&
       ![...fingers.values()].some((finger) => finger.walks);
@@ -138,6 +157,8 @@ export function attachWalkControls(
       startY: middle ? middle.top + middle.height / 2 : event.clientY,
       travel: onStick ? TAP_SLOP_PX : 0,
       walks,
+      onStick,
+      climbs: partner !== undefined,
     };
     fingers.set(event.pointerId, finger);
     if (onStick && walks) {
@@ -153,7 +174,11 @@ export function attachWalkControls(
     finger.x = event.clientX;
     finger.y = event.clientY;
     finger.travel += Math.abs(dx) + Math.abs(dy);
-    if (finger.walks) {
+    if (finger.climbs) {
+      const climbing = [...fingers.values()].filter((other) => other.climbs).length;
+      // Each finger moves on its own, so each one counts for its share.
+      if (climbing > 1) handlers.climb(-dy / climbing);
+    } else if (finger.walks) {
       if (finger.travel < TAP_SLOP_PX) return;
       steer(finger);
     } else {
@@ -171,7 +196,7 @@ export function attachWalkControls(
       push = { forward: 0, strafe: 0 };
       handlers.stick(null);
     }
-    if (cancelled || finger.travel >= TAP_SLOP_PX) return;
+    if (cancelled || finger.climbs || finger.travel >= TAP_SLOP_PX) return;
     if (event.pointerType === "mouse" && !captureRefused && "requestPointerLock" in element) void capture(finger);
     else handlers.tap(finger.x, finger.y);
   };

@@ -42,10 +42,15 @@ The view in the code offers `getStages`, `getStage`, `setStage`, `getMonth`,
 `setMonth`, `getHour`, `setHour`, `getViewpoints`, `goToViewpoint`, `getPose`,
 `setPose`, `getEyeHeight`, `getMower`, `getStats` and `getProblem`.
 
-At the start, the view shows the default stage, the present month and the time
+At the first visit, the view shows the default stage, the present month and the time
 16:30. In winter, it starts earlier in the afternoon, so that the garden has
 daylight. The visitor stands at
 the first viewpoint. The month and time sliders change this.
+
+The next visit goes on with the same stage, month, time and position. The app
+keeps them on the device for each plan in Recent. So they also stay after a
+reload of the page or of the plan. For a local file, they stay until the plan
+closes.
 
 ### Sun and time
 
@@ -109,7 +114,7 @@ invented neighbour houses.
 | Look around | Drag on the right side | Click the scene, then move the mouse. Drag also works. |
 | Turn | Drag on the right side | Q and E, or the left and right arrow keys |
 | Run, jump | Not available | Shift, Space |
-| Zoom | Not available | Mouse wheel |
+| Go up or down in a view from above | Swipe up or down with two fingers | Mouse wheel |
 | Show info | Tap an object | Click with the crosshair on the object |
 | Viewpoints | Buttons | Buttons, or keys 1 to 9 |
 | Show names | Button | Button, or key N |

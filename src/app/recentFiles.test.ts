@@ -5,6 +5,7 @@ import {
   withRecentFile,
   withoutRecentFile,
   type RecentFile,
+  withGardenState,
   withLastView,
 } from "./recentFiles.ts";
 
@@ -119,5 +120,31 @@ describe("last view", () => {
       { ...entry, id: "b", lastView: "garden" },
       { ...entry, id: "c" },
     ]);
+  });
+});
+
+describe("garden state", () => {
+  const entry = { id: "a", name: "a.sh3d", lastOpened: 1 };
+  const pose = { x: 1, z: 2, yaw: 3, pitch: 0, height: 900 };
+  const state = { stage: "target", month: 7, hour: 14.5, child: false, names: true, pose };
+  const load = (gardenState: unknown) =>
+    loadRecentFiles({ getItem: () => JSON.stringify([{ ...entry, gardenState }]) })[0];
+
+  it("keeps the state of a plan when the plan is opened again", () => {
+    const files = withGardenState([entry], "a", state);
+
+    expect(withRecentFile(files, { ...entry, lastOpened: 2 })).toEqual([
+      { ...entry, lastOpened: 2, gardenState: state },
+    ]);
+    expect(load(state)).toEqual({ ...entry, gardenState: state });
+  });
+
+  it("drops a bad state or a bad place, and keeps the entry", () => {
+    expect(load({ ...state, month: 13 })).toEqual(entry);
+    expect(load({ ...state, hour: "14" })).toEqual(entry);
+    expect(load("target")).toEqual(entry);
+    expect(load({ ...state, pose: { ...pose, x: null } })?.gardenState).toEqual({
+      stage: "target", month: 7, hour: 14.5, child: false, names: true,
+    });
   });
 });

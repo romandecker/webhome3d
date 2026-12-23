@@ -24,6 +24,8 @@ const TURN_PER_SECOND = 1.7;
 const JUMP_SPEED = 360;
 const GRAVITY = 1100;
 const FLIGHT_HEIGHTS = [400, 4500] as const;
+/** A swipe of about 400 pixels goes from the lowest to the highest view from above. */
+const CLIMB_PER_PIXEL = 0.006;
 
 export function createMotion() {
   let pose: Pose = { x: 0, z: 0, yaw: 0, pitch: 0 };
@@ -38,6 +40,13 @@ export function createMotion() {
     velocity.x = velocity.z = jump.height = jump.speed = 0;
     pose = { ...next };
     eye = eyeOf(world);
+  };
+
+  /** Changes the height of the view from above by a factor. */
+  const scaleHeight = (factor: number): void => {
+    if (pose.height === undefined) return;
+    const [low, high] = FLIGHT_HEIGHTS;
+    pose.height = Math.min(high, Math.max(low, pose.height * factor));
   };
 
   return {
@@ -62,9 +71,11 @@ export function createMotion() {
     },
     /** Moves the view from above up (1) or down (-1). */
     zoom(direction: number): void {
-      if (pose.height === undefined) return;
-      const [low, high] = FLIGHT_HEIGHTS;
-      pose.height = Math.min(high, Math.max(low, pose.height * (1 + Math.sign(direction) * 0.08)));
+      scaleHeight(1 + Math.sign(direction) * 0.08);
+    },
+    /** Moves the view from above up by a swipe of so many pixels, or down if negative. */
+    climb(pixels: number): void {
+      scaleHeight(Math.exp(pixels * CLIMB_PER_PIXEL));
     },
     /** Advances by `seconds`. Returns false if nothing moved. */
     step(seconds: number, input: MotionInput, world: MotionWorld): boolean {

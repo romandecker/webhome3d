@@ -219,14 +219,15 @@ export function createOverlay(container: HTMLElement, options: OverlayOptions, h
       "p",
       undefined,
       "Phone and tablet: walk with a thumb on the left side, drag on the right side to look around, both at the " +
-        "same time. Tap a thing to learn about it, or tap the ground to walk there.",
+        "same time. Tap a thing to learn about it, or tap the ground to walk there. In a view from above, swipe up or down " +
+        "with two fingers to change the height.",
     ),
     element(
       "p",
       undefined,
       "Computer: click into the picture, then look around with the mouse and walk with W A S D or the arrow keys. " +
         "Shift runs, Space jumps, a click explains what is in the crosshair. Keys 1 to 9 jump to the viewpoints, " +
-        "N shows the names, Esc frees the mouse.",
+        "N shows the names, Esc frees the mouse. In a view from above, the mouse wheel changes the height.",
     ),
     element("p", undefined, "The sun stands where it stands at the place of the plan in the chosen month and time."),
     element(

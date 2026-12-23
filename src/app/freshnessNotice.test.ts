@@ -125,6 +125,42 @@ describe("freshness notice", () => {
     expect(notice.textContent).toContain("no longer on Google Drive");
   });
 
+  it("loads a newer version after a refresh without another tap", async () => {
+    const notice = mount();
+    const h = handlers();
+    notice.refresh(Promise.resolve("newer"), h);
+    await settle();
+
+    expect(h.apply).toHaveBeenCalledOnce();
+  });
+
+  it("warns before a refresh discards unsaved edits", async () => {
+    const notice = mount();
+    const h = handlers({ dirty: () => true });
+    notice.refresh(Promise.resolve("newer"), h);
+    await settle();
+
+    expect(notice.textContent).toContain("discards your unsaved edits");
+    expect(h.download).not.toHaveBeenCalled();
+  });
+
+  it("says that the plan is current after a refresh, and then hides", async () => {
+    vi.useFakeTimers();
+    try {
+      const notice = mount();
+      const h = handlers();
+      notice.refresh(Promise.resolve("current"), h);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(notice.textContent).toContain("This is the latest version");
+      expect(h.download).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(notice.textContent?.trim()).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("ignores a late result after the user left the plan", async () => {
     const notice = mount();
     const h = handlers();
