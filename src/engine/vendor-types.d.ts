@@ -797,6 +797,27 @@ declare module "sweethome3dts/PlanComponent" {
       level: Level | null,
       paintMode: unknown,
     ): boolean;
+
+    // Also internal: planPanning.ts overrides or calls these.
+    readonly canvas: HTMLCanvasElement;
+    /** Missing if the component draws into an existing canvas. */
+    readonly scrollPane?: HTMLElement;
+    getInsets(): { top: number; bottom: number; left: number; right: number };
+    validate(): void;
+    getPlanBounds(): { getMinX(): number; getMinY(): number; getMaxX(): number; getMaxY(): number };
+    paintGrid(g2D: unknown, gridScale: number): void;
+    paintGridLines(
+      g2D: unknown,
+      gridScale: number,
+      xMin: number,
+      xMax: number,
+      yMin: number,
+      yMax: number,
+      gridSize: number,
+      mainGridSize: number,
+    ): void;
+    getGridSize(gridScale: number): number;
+    getMainGridSize(gridScale: number): number;
   }
 }
 

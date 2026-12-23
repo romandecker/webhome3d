@@ -15,6 +15,7 @@ import {
   type OpenRoomInspector,
   type OpenWallInspector,
 } from "./viewFactory.js";
+import { startAtPlanCorner } from "./planPanning.js";
 import {
   setBackgroundImageDisplaySettings,
   type BackgroundImageDisplaySettings,
@@ -94,6 +95,7 @@ export function mountViewer(
   controller.getView();
   const undoRedo = viewFactory.getUndoRedo();
 
+  startAtPlanCorner(planView);
   attachTrackpadGestures(planElement, planController, planView);
   attachPinchZoomFix(planElement, planController, planView);
   // setBackgroundImageDisplaySettings above ran before this PlanComponent
