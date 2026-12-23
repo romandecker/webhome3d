@@ -38,6 +38,13 @@ export interface DaylightOptions {
 
 /** Larger plots get sharp shadows only around their middle. In metres. */
 const MAX_SHADOW_RADIUS = 34;
+/**
+ * The sun disc in the reflected sky is this many times wider, and as much
+ * weaker for its area, so it gives the same light. The real disc is brighter
+ * than a half float can hold (65504). Some phones then store infinity, and all
+ * surfaces turn black.
+ */
+export const REFLECTED_SUN_SIZE = 4;
 
 export function createDaylight(renderer: THREE.WebGLRenderer, scene: THREE.Scene, options: DaylightOptions) {
   renderer.shadowMap.enabled = true;
@@ -112,7 +119,11 @@ export function createDaylight(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     const own = position.clone();
     position.set(0, 0, 0);
     environment?.dispose();
+    uniforms["sunSize"]!.value = REFLECTED_SUN_SIZE;
+    uniforms["showSunDisc"]!.value = 1 / REFLECTED_SUN_SIZE ** 2;
     environment = generator.fromScene(surroundings, 0, 1, 5000, { size: options.environmentSize });
+    uniforms["sunSize"]!.value = 1;
+    uniforms["showSunDisc"]!.value = 1;
     position.copy(own);
     scene.add(sky);
     scene.environment = environment.texture;
