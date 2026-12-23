@@ -9,7 +9,14 @@ Rendering engine: [SweetHome3DTS](https://github.com/FlySkyPie/SweetHome3DTS)
 (GPL-2.0-or-later), vendored as a git submodule at `vendor/sweethome3dts` and
 imported directly by source (not via its own build) so the app can use the
 real `Home`/`PlanComponent`/`HomeComponent3D` model instead of a
-reimplementation. Fine for personal, non-distributed use.
+reimplementation.
+
+The website gives this code to each visitor, so the GPL applies. webhome3d is
+under the GPL, version 3 or later (`LICENSE`). Version 3, because the Apache 2.0
+parts do not fit version 2. `public/licenses.html` lists all licences. It
+links to this repository for the source code. Add new packages and assets to
+that page, with their texts in `public/license-texts/`. This
+repository is public: keep private plans and data out of it.
 
 ## Current status: building the real app
 

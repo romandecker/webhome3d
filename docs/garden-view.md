@@ -66,7 +66,7 @@ the first viewpoint. The month and time sliders change this.
 - Furniture of 2 cm or lower outdoors marks a place in the plan. It is not shown.
 - A road of the plan outside the plot is not shown when the invented street is.
 - The app does not load the model of an object that the garden draws itself.
-- Textures and licences are in the app and in `licenses/`.
+- Textures and licences are in the app and in `public/license-texts/`.
 
 ### How the app selects the look of an object
 

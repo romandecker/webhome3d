@@ -161,6 +161,17 @@ export class FilePickerScreen extends HTMLElement {
         .picker__drive-search {
           width: 100%;
         }
+        .picker__legal {
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: center;
+          gap: 0 1rem;
+          font-size: 0.85rem;
+        }
+        .picker__legal a {
+          padding: 0.75rem 0.25rem;
+          color: var(--soft);
+        }
         .picker__build-info {
           position: fixed;
           right: max(0.4rem, env(safe-area-inset-right, 0px));
@@ -193,6 +204,11 @@ export class FilePickerScreen extends HTMLElement {
           <ul class="picker__item-list picker__drive-results"></ul>
         </div>
         <p class="picker__status" hidden></p>
+        <nav class="picker__legal" aria-label="Legal">
+          <a href="/privacy">Privacy</a>
+          <a href="/terms">Terms</a>
+          <a href="/licenses">Licences and source</a>
+        </nav>
       </div>
       <p class="picker__build-info">${escapeHtml(formatBuildInfo(BUILD_INFO))}</p>
     `;

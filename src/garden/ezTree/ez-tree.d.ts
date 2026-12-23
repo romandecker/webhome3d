@@ -1,4 +1,4 @@
-/** The parts of ez-tree (MIT, see licenses/ez-tree.txt) that Garden view uses. */
+/** The parts of ez-tree (MIT, see public/license-texts/ez-tree.txt) that Garden view uses. */
 import type * as THREE from "three";
 
 export interface TreeOptions {

@@ -49,6 +49,8 @@ export default defineConfig({
         // Defaults only cover js/css/html/ico/png/svg; the vendored engine
         // also ships localization strings as .json.
         globPatterns: ["**/*.{js,css,html,ico,png,svg,json,woff2}"],
+        // Files on the server, not pages of the app (public/licenses.html).
+        navigateFallbackDenylist: [/^\/license-texts\//],
         // The vendored engine's main bundle exceeds workbox's 2MB default.
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
         // Garden view files are cached after the first opening, not at install.

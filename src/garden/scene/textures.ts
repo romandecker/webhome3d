@@ -1,6 +1,6 @@
 /**
  * The textures of Garden view. The files are part of the app, so they work
- * offline later. See licenses/README.md for their origin.
+ * offline later. See public/license-texts/README.md for their origin.
  */
 import * as THREE from "three";
 import bark from "../assets/bark.jpg";
