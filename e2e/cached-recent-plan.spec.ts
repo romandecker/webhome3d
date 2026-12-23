@@ -49,7 +49,7 @@ async function stubDrive(page: Page): Promise<FakeDrive> {
     return route.fulfill({ json: { id: "p1", name: "House.sh3d", modifiedTime: drive.modifiedTime } });
   });
   await page.addInitScript(() => {
-    sessionStorage.setItem(
+    localStorage.setItem(
       "webhome3d.driveToken.v1",
       JSON.stringify({ value: "fake", expiresAt: Date.now() + 3_600_000 }),
     );

@@ -48,7 +48,7 @@ test("a plan keeps its garden data after load and Save", async ({ page }) => {
     });
   });
   await page.addInitScript(() => {
-    sessionStorage.setItem(
+    localStorage.setItem(
       "webhome3d.driveToken.v1",
       JSON.stringify({ value: "fake", expiresAt: Date.now() + 3_600_000 }),
     );

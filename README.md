@@ -51,7 +51,7 @@ the repo root:
   it works — see "Setting up Google Drive integration" below for the steps,
   and [ADR-0009](./docs/adr/0009-google-drive-oauth-and-search.md) for the
   design rationale (why the Picker was dropped entirely; why tokens are kept
-  in `sessionStorage`; why dead Recent entries are dropped silently).
+  in `localStorage`; why dead Recent entries are dropped silently).
 - `.github/workflows/deploy.yml` — CI/CD: on every push to `main`, runs
   typecheck + tests, builds, then deploys to Cloudflare Pages
   (`webhome3d.pages.dev`) via `wrangler pages deploy`. No server-side
@@ -145,15 +145,19 @@ account (nothing here can be done by an agent without it):
   Drive API" under "APIs & Services" > "Library". (The "Google Picker API"
   enabled during the abandoned Picker attempts is no longer needed and can be
   disabled.)
-- "APIs & Services" > "OAuth consent screen": Testing mode (single-user app,
-  no verification needed). Add the full `.../auth/drive` scope under "Data
-  access" — unlike `drive.file`, this is a sensitive/restricted scope and
-  **must be explicitly added to the consent screen's scope list**, or Google
-  rejects the token request at runtime. Testing mode doesn't require Google's
-  security assessment regardless of scope sensitivity (that's only for
-  Production verification with many users), but expect a prominent "Google
-  hasn't verified this app" warning on the consent screen — click "Advanced"
-  > "Go to \[project name\] (unsafe)" to proceed.
+- "APIs & Services" > "OAuth consent screen": user type "External". Add the full
+  `.../auth/drive` scope under "Data access". Unlike `drive.file`, it is a
+  restricted scope, and Google rejects the token request if it is not listed.
+- Set the publishing status to "In production" ("Audience" > "Publish app").
+  In "Testing", Google ends each user's approval
+  [7 days after consent](https://support.google.com/cloud/answer/15549945), so
+  the consent screen comes back every week.
+- You do not need to submit the app for verification for personal use. Google
+  lists an exception: you are the only user, or
+  [only a few users that you know personally](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification)
+  use the app. The "Google hasn't verified this app" warning remains, and a
+  limit on the number of users applies. To continue, click "Advanced" > "Go to
+  \[project name\] (unsafe)".
 - "APIs & Services" > "Credentials": create an OAuth 2.0 Client ID (type "Web
   application") with authorized JavaScript origins for every dev port in use
   (`http://localhost:5173` and `http://localhost:5183` — see "Running it"

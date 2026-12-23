@@ -18,36 +18,39 @@ const SCOPE = "https://www.googleapis.com/auth/drive";
 const EXPIRY_SAFETY_MARGIN_MS = 60_000;
 
 /**
- * `sessionStorage`, not `localStorage`: survives a page refresh (so a
- * refresh mid-session doesn't force a new OAuth popup) but still clears on
- * tab close, capping how long a full-Drive-access bearer token can sit in
- * web storage. See docs/adr/0009-google-drive-oauth-and-search.md.
+ * `localStorage`, so that the token outlives the tab and the installed app, up
+ * to its real expiry. See docs/adr/0009 for the trade-off.
  */
 const TOKEN_STORAGE_KEY = "webhome3d.driveToken.v1";
+/** The email address of the signed-in account, for `login_hint`. */
+const ACCOUNT_STORAGE_KEY = "webhome3d.driveAccount.v1";
+/** Set by a sign-out: the next sign-in must show the account chooser. */
+const SIGNED_OUT_STORAGE_KEY = "webhome3d.driveSignedOut.v1";
 
 interface CachedToken {
   value: string;
   expiresAt: number;
 }
 
-let cachedToken: CachedToken | null = readStoredToken();
+/** The copy in memory keeps sign-in working when storage throws. */
+let cachedToken: CachedToken | null = null;
+let signedOut = false;
 let gisLoadPromise: Promise<void> | null = null;
 
-/**
- * Called once a token has been obtained (by `getAccessToken` itself, or by
- * anything else that gets handed one) so a same-session reopen shortly
- * after — including one after a page refresh — can reuse it without a
- * second prompt.
- */
-export function rememberAccessToken(
-  accessToken: string,
-  expiresInSeconds: number,
-): void {
+// Another tab replaced or removed the token, so read storage again.
+globalThis.addEventListener?.("storage", (event) => {
+  const { key } = event as StorageEvent;
+  if (key === null || key === TOKEN_STORAGE_KEY) cachedToken = null;
+});
+
+function rememberAccessToken(accessToken: string, expiresInSeconds: number): void {
   cachedToken = {
     value: accessToken,
     expiresAt: Date.now() + expiresInSeconds * 1000 - EXPIRY_SAFETY_MARGIN_MS,
   };
-  sessionStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(cachedToken));
+  writeStorage(TOKEN_STORAGE_KEY, JSON.stringify(cachedToken));
+  signedOut = false;
+  writeStorage(SIGNED_OUT_STORAGE_KEY, null);
 }
 
 /**
@@ -77,10 +80,16 @@ export async function getAccessToken(): Promise<string> {
     throw new Error("Google Identity Services failed to load");
   }
 
+  const accountEmail = readStorage(ACCOUNT_STORAGE_KEY);
+  const chooseAccount = signedOut || readStorage(SIGNED_OUT_STORAGE_KEY) !== null;
+
   return new Promise<string>((resolve, reject) => {
     const client = google.accounts.oauth2.initTokenClient({
       client_id: GOOGLE_DRIVE_CLIENT_ID,
       scope: SCOPE,
+      // The GIS default is "select_account", which shows the chooser each time.
+      prompt: chooseAccount ? "select_account" : "",
+      ...(accountEmail !== null && { login_hint: accountEmail }),
       callback: (response) => {
         if (!response.access_token || !response.expires_in) {
           reject(new Error("Google sign-in returned no access token"));
@@ -88,6 +97,7 @@ export async function getAccessToken(): Promise<string> {
         }
         rememberAccessToken(response.access_token, response.expires_in);
         resolve(response.access_token);
+        void rememberAccountEmail(response.access_token);
       },
       error_callback: (error) => {
         reject(error instanceof Error ? error : new Error("Google sign-in was cancelled or failed"));
@@ -97,33 +107,103 @@ export async function getAccessToken(): Promise<string> {
   });
 }
 
-function getCachedAccessToken(): string | null {
+/** The token if there is a valid one. Never starts a sign-in. */
+export function getCachedAccessToken(): string | null {
   if (!cachedToken || cachedToken.expiresAt <= Date.now()) {
-    if (cachedToken) {
-      cachedToken = null;
-      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
-    return null;
+    cachedToken = readStoredToken();
   }
-  return cachedToken.value;
+  return cachedToken?.value ?? null;
 }
 
-function readStoredToken(): CachedToken | null {
+/** Whether `signOutOfDrive` has something to clear. */
+export function hasDriveSignIn(): boolean {
+  return getCachedAccessToken() !== null || readStorage(ACCOUNT_STORAGE_KEY) !== null;
+}
+
+/**
+ * Forgets the token and the account on this device. Revokes nothing at Google:
+ * a revoke would bring back the full consent screen.
+ */
+export function signOutOfDrive(): void {
+  cachedToken = null;
+  signedOut = true;
+  writeStorage(TOKEN_STORAGE_KEY, null);
+  writeStorage(ACCOUNT_STORAGE_KEY, null);
+  writeStorage(SIGNED_OUT_STORAGE_KEY, "1");
+}
+
+/**
+ * `fetch` with the token in the `Authorization` header. A 401 means that the
+ * token is revoked or invalid, so it is dropped and the next tap signs in
+ * again. A 403 says nothing about the token.
+ */
+export async function driveFetch(
+  url: string,
+  accessToken: string,
+  init: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {},
+): Promise<Response> {
+  const response = await fetch(url, {
+    ...init,
+    headers: { ...init.headers, Authorization: `Bearer ${accessToken}` },
+  });
+  // A late answer for an old token must not drop a newer one.
+  if (response.status === 401 && getCachedAccessToken() === accessToken) {
+    cachedToken = null;
+    writeStorage(TOKEN_STORAGE_KEY, null);
+  }
+  return response;
+}
+
+/** Runs beside the user's action, so it must not fail or log anything. */
+async function rememberAccountEmail(accessToken: string): Promise<void> {
   try {
-    const raw = sessionStorage.getItem(TOKEN_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      typeof (parsed as CachedToken).value === "string" &&
-      typeof (parsed as CachedToken).expiresAt === "number"
-    ) {
-      return parsed as CachedToken;
+    const response = await driveFetch(
+      "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)",
+      accessToken,
+    );
+    if (!response.ok) return;
+    const body = (await response.json()) as { user?: { emailAddress?: unknown } };
+    const email = body.user?.emailAddress;
+    // Not after a sign-out or another sign-in in the meantime.
+    if (typeof email === "string" && getCachedAccessToken() === accessToken) {
+      writeStorage(ACCOUNT_STORAGE_KEY, email);
     }
-    return null;
+  } catch {
+    // Without the address, the next sign-in has no `login_hint`.
+  }
+}
+
+/** Removes an expired or malformed entry. */
+function readStoredToken(): CachedToken | null {
+  const raw = readStorage(TOKEN_STORAGE_KEY);
+  if (raw === null) return null;
+  try {
+    const { value, expiresAt } = JSON.parse(raw) as Partial<CachedToken>;
+    if (typeof value === "string" && typeof expiresAt === "number" && expiresAt > Date.now()) {
+      return { value, expiresAt };
+    }
+  } catch {
+    // Not JSON, or `null`.
+  }
+  writeStorage(TOKEN_STORAGE_KEY, null);
+  return null;
+}
+
+// Storage throws when the browser blocks it or it is full.
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
   } catch {
     return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // The copy in memory still works for this page.
   }
 }
 

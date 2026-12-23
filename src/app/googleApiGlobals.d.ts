@@ -21,6 +21,8 @@ declare global {
     initTokenClient(config: {
       client_id: string;
       scope: string;
+      prompt?: string;
+      login_hint?: string;
       callback: (response: GoogleTokenResponse) => void;
       error_callback?: (error: unknown) => void;
     }): GoogleTokenClient;

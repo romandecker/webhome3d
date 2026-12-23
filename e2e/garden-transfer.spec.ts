@@ -199,7 +199,7 @@ test("Save writes the imported garden data to Drive", async ({ page }) => {
     return route.fulfill({ json: { id: "p1", name: "House.sh3d", modifiedTime: "2026-01-01T00:00:00.000Z" } });
   });
   await page.addInitScript(() => {
-    sessionStorage.setItem(
+    localStorage.setItem(
       "webhome3d.driveToken.v1",
       JSON.stringify({ value: "fake", expiresAt: Date.now() + 3_600_000 }),
     );

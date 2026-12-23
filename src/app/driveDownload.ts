@@ -1,3 +1,5 @@
+import { driveFetch } from "./driveAuth.ts";
+
 /**
  * A fetch straight from the browser to Google's own API, not to any server
  * of ours — doesn't change the "no server-side component" decision in
@@ -24,7 +26,7 @@ const LIMIT_REASONS = new Set([
   "userRateLimitExceeded",
 ]);
 
-export type DriveOperation = "download" | "metadata fetch" | "upload" | "create";
+export type DriveOperation = "download" | "metadata fetch" | "upload" | "create" | "search";
 
 /**
  * Shared status check for the Drive REST calls on one file (download,
@@ -46,6 +48,9 @@ export async function assertOkDriveResponse(
     throw new DriveFileNotFoundError(fileId);
   }
   const failure = `Google Drive ${operation} failed`;
+  if (response.status === 401) {
+    throw new Error(`${failure}: the Google sign-in is no longer valid. Sign in again.`);
+  }
   if (response.status !== 403) {
     throw new Error(`${failure}: ${response.status} ${response.statusText}`);
   }
@@ -84,9 +89,7 @@ export async function downloadDriveFile(
   accessToken: string,
 ): Promise<Blob> {
   const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
+  const response = await driveFetch(url, accessToken);
 
   await assertOkDriveResponse(response, fileId, "download");
   return response.blob();

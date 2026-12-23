@@ -1,3 +1,4 @@
+import { driveFetch } from "./driveAuth.ts";
 import { assertOkDriveResponse } from "./driveDownload.ts";
 
 /** The Drive fields callers need back after a write to advance docs/adr/0012's conflict-check baseline. */
@@ -22,10 +23,9 @@ export async function uploadDriveFile(
 ): Promise<DriveWriteResult> {
   const params = new URLSearchParams({ uploadType: "media", fields: "modifiedTime" });
   const url = `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?${params.toString()}`;
-  const response = await fetch(url, {
+  const response = await driveFetch(url, accessToken, {
     method: "PATCH",
     headers: {
-      Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/octet-stream",
     },
     body: content,
@@ -58,10 +58,9 @@ export async function createDriveFile(
     `\r\n--${MULTIPART_BOUNDARY}--`,
   ]);
 
-  const response = await fetch(url, {
+  const response = await driveFetch(url, accessToken, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${accessToken}`,
       "Content-Type": `multipart/related; boundary=${MULTIPART_BOUNDARY}`,
     },
     body,

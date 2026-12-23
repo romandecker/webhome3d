@@ -1,6 +1,10 @@
 import { BUILD_INFO, formatBuildInfo } from "./buildInfo.ts";
 import { isGoogleDriveConfigured } from "./googleDriveConfig.ts";
-import { getAccessToken, preloadGoogleIdentityServices } from "./driveAuth.ts";
+import {
+  getAccessToken,
+  getCachedAccessToken,
+  preloadGoogleIdentityServices,
+} from "./driveAuth.ts";
 import { searchDriveFiles, type DriveSearchResult } from "./driveBrowser.ts";
 import { DriveFileNotFoundError } from "./driveDownload.ts";
 import {
@@ -280,7 +284,11 @@ export class FilePickerScreen extends HTMLElement {
   async #runDriveSearch(searchTerm: string): Promise<void> {
     const requestId = ++this.#searchRequestId;
     try {
-      const accessToken = await getAccessToken();
+      // Typing is not a tap, so it must not open a sign-in popup.
+      const accessToken = getCachedAccessToken();
+      if (!accessToken) {
+        throw new Error('the sign-in expired. Tap "Back", then "Open from Google Drive".');
+      }
       const results = await searchDriveFiles(accessToken, searchTerm);
       if (requestId !== this.#searchRequestId) return; // superseded by a newer search
       this.#renderDriveResults(results);

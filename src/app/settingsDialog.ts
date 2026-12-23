@@ -1,3 +1,4 @@
+import { hasDriveSignIn, signOutOfDrive } from "./driveAuth.ts";
 import type { AppSettings } from "./settings.ts";
 import type { UnitSystem } from "../engine/dimensions.ts";
 
@@ -15,6 +16,7 @@ export class SettingsDialog extends HTMLElement {
   #unitInputs!: NodeListOf<HTMLInputElement>;
   #showBackgroundImageInput!: HTMLInputElement;
   #opacityInput!: HTMLInputElement;
+  #signOutButton!: HTMLButtonElement;
   #current: AppSettings | null = null;
   #onChange: ((settings: AppSettings) => void) | null = null;
 
@@ -57,6 +59,13 @@ export class SettingsDialog extends HTMLElement {
           min-width: 0;
           height: 44px;
         }
+        dialog.settings-dialog .sign-out {
+          width: 100%;
+          margin-bottom: 10px;
+        }
+        dialog.settings-dialog [hidden] {
+          display: none;
+        }
         dialog.settings-dialog .close {
           width: 100%;
         }
@@ -83,6 +92,9 @@ export class SettingsDialog extends HTMLElement {
             </label>
           </fieldset>
 
+          <button type="button" class="sign-out ui-button ui-button--outline">
+            Sign out of Google Drive
+          </button>
           <button type="submit" class="close ui-button ui-button--primary">Close</button>
         </form>
       </dialog>
@@ -92,6 +104,11 @@ export class SettingsDialog extends HTMLElement {
     this.#unitInputs = this.querySelectorAll('input[name="unit"]');
     this.#showBackgroundImageInput = this.#require(".show-background-image");
     this.#opacityInput = this.#require(".opacity");
+    this.#signOutButton = this.#require(".sign-out");
+    this.#signOutButton.addEventListener("click", () => {
+      signOutOfDrive();
+      this.#signOutButton.hidden = true;
+    });
 
     this.#unitInputs.forEach((input) => {
       input.addEventListener("change", () => {
@@ -121,6 +138,7 @@ export class SettingsDialog extends HTMLElement {
       Math.round(current.backgroundImageOpacity * 100),
     );
     this.#opacityInput.disabled = !current.showBackgroundImage;
+    this.#signOutButton.hidden = !hasDriveSignIn();
     this.#dialog.showModal();
   }
 

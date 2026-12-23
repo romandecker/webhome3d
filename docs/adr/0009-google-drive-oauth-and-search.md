@@ -3,9 +3,9 @@
 Google Drive is an additive second file source (alongside the local-file
 input — [ADR-0006](./0006-entry-point-and-app-structure.md)), needed because
 the user switches between several `.sh3d` files often and wants a "recent
-files" list, not just a single last-opened file. Since this is a
-single-user app, the OAuth consent screen stays in Testing mode — no Google
-app verification needed.
+files" list, not just a single last-opened file. This is a single-user app, so
+it needs no Google app verification. The OAuth consent screen is published "In
+production" (see "Sign-in persistence" below).
 
 File access is a plain search box against the Drive REST API directly
 (`driveBrowser.ts` + `pickerScreen.ts`), not the Google Picker: `GET
@@ -46,14 +46,8 @@ debugging a third-party embed, the Picker was dropped entirely.
   item's click *is* that gesture. `driveAuth.ts`'s `getAccessToken()` is the
   single token source for search, initial download, and recent-file reopens
   alike, and must be called synchronously from a user gesture.
-- **Access tokens are kept in `sessionStorage`** (`driveAuth.ts`, key
-  `webhome3d.driveToken.v1`), not `localStorage` or memory-only. Memory-only
-  was tried first but meant every page refresh forced a fresh OAuth popup
-  (Google's Identity Services library has no silent background iframe
-  anymore), which in practice happened often enough to be annoying.
-  `sessionStorage` specifically, not `localStorage`: it clears on tab close,
-  capping how long a bearer token with full read/write access to the whole
-  Drive sits in web storage.
+- **Access tokens are kept in `localStorage`** until they expire. See
+  "Sign-in persistence" below.
 - **Recent-files list**: up to 10 entries (`id`, `name`, `lastOpened`),
   most-recent-first, in `localStorage` under `webhome3d.recentFiles.v1`
   (`recentFiles.ts`, same injectable-storage pattern as `settings.ts`). An
@@ -76,3 +70,42 @@ debugging a third-party embed, the Picker was dropped entirely.
   match surfaces the same `loadHomeFromUrl` parse error a bad local file
   would. Results are capped at 25 with no pagination, on a
   few-files-per-personal-Drive assumption.
+
+## Sign-in persistence
+
+Drive access must last longer, and the app has no server. A server could hold a
+refresh token. The owner chose the small option instead: keep the access token
+until it expires, and make the next sign-in almost invisible.
+
+### History of the token storage
+
+1. Memory only. Each page refresh opened a new OAuth popup. This was too
+   annoying.
+2. `sessionStorage`. The token survived a refresh, but not a closed tab. This
+   limited the time that the token stayed in web storage.
+3. `localStorage` (current). On a phone, the system closes tabs and installed
+   apps often. Each time meant a new sign-in.
+
+### Decisions
+
+- `driveAuth.ts` keeps the token in `localStorage` under
+  `webhome3d.driveToken.v1` until its real expiry, minus a safety margin. It
+  removes an expired or malformed entry. All tabs use the same token.
+- A sign-in passes `prompt: ""`. The default, `select_account`, shows the
+  account chooser each time.
+- It also passes `login_hint`, the email address of the account. The app reads
+  the address from Drive `about.get` after a sign-in. The existing scope is
+  enough. The address stays in `localStorage`.
+- The settings dialog has "Sign out of Google Drive". It removes the token and
+  the address. The next sign-in shows the account chooser. It revokes nothing
+  at Google, because a revoke brings back the full consent screen.
+- A 401 from Drive removes the token. The next tap signs in again. A 403 keeps
+  the token.
+- A sign-in still needs a tap. The app never starts one in the background.
+
+### Trade-off
+
+A token with full access to the Drive stays in web storage for up to one hour,
+also after the tab closes. Any script on the app's origin can read it. Another
+person with the unlocked device can use it in that hour. "Sign out of Google
+Drive" removes it from the device, but Google still accepts it until it expires.

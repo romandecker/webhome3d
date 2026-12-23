@@ -1,3 +1,4 @@
+import { driveFetch } from "./driveAuth.ts";
 import { assertOkDriveResponse } from "./driveDownload.ts";
 import type { DriveProvenance } from "./driveProvenance.ts";
 
@@ -12,9 +13,7 @@ export async function getDriveFileMetadata(
 ): Promise<DriveProvenance> {
   const params = new URLSearchParams({ fields: "id,name,modifiedTime" });
   const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?${params.toString()}`;
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
+  const response = await driveFetch(url, accessToken);
 
   await assertOkDriveResponse(response, fileId, "metadata fetch");
   return response.json() as Promise<DriveProvenance>;

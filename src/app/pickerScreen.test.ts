@@ -7,6 +7,7 @@ vi.mock("./googleDriveConfig.ts", () => ({
 
 vi.mock("./driveAuth.ts", () => ({
   getAccessToken: vi.fn().mockResolvedValue("token-abc"),
+  getCachedAccessToken: vi.fn().mockReturnValue("token-abc"),
   preloadGoogleIdentityServices: vi.fn(),
 }));
 
@@ -30,7 +31,7 @@ vi.mock("./fileCache.ts", () => ({
   pruneFileCache: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { getAccessToken } from "./driveAuth.ts";
+import { getAccessToken, getCachedAccessToken } from "./driveAuth.ts";
 import { searchDriveFiles } from "./driveBrowser.ts";
 import { downloadDriveFile } from "./driveDownload.ts";
 import { getDriveFileMetadata } from "./driveMetadata.ts";
@@ -61,6 +62,20 @@ describe("FilePickerScreen provenance", () => {
   afterEach(() => {
     document.body.replaceChildren();
     vi.clearAllMocks();
+  });
+
+  it("does not sign in from the search field after the sign-in expired", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getCachedAccessToken).mockReturnValueOnce(null);
+
+    const el = mount();
+    el.querySelector<HTMLButtonElement>(".picker__drive-button")!.click();
+    await vi.waitFor(() =>
+      expect(el.querySelector(".picker__status")?.textContent).toContain("sign-in expired"),
+    );
+
+    expect(getAccessToken).toHaveBeenCalledTimes(1); // The tap only.
+    expect(searchDriveFiles).not.toHaveBeenCalled();
   });
 
   it("emits no Drive provenance for a locally chosen file", async () => {
