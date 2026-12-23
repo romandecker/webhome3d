@@ -152,6 +152,10 @@ account (nothing here can be done by an agent without it):
   (`http://localhost:5173` and `http://localhost:5183` — see "Running it"
   above) and `https://webhome3d.pages.dev` (prod). One client ID covers all
   of them.
+- The privacy policy and the terms are static pages: `public/privacy.html` and
+  `public/terms.html`, served at `https://webhome3d.pages.dev/privacy` and
+  `/terms`. Enter these links under "Branding". Update the privacy policy
+  before the app stores or sends data in a new way.
 - No API key or app ID needed — those were Picker-only requirements, no
   longer applicable.
 - Fill in `GOOGLE_DRIVE_CLIENT_ID` in `src/app/googleDriveConfig.ts` with that

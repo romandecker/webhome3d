@@ -1,0 +1,34 @@
+/* For privacy.html and terms.html. The colours match src/app/theme.css. */
+:root {
+  color-scheme: light dark;
+}
+body {
+  margin: 0;
+  padding: 24px 20px 60px;
+  background: light-dark(#fbfaf5, #1b221c);
+  color: light-dark(#1f2a20, #eef1e8);
+  font: 16px/1.6 system-ui, sans-serif;
+}
+main {
+  max-width: 42rem;
+  margin: 0 auto;
+}
+h1 {
+  margin: 24px 0 4px;
+  font-size: 34px;
+  line-height: 1.1;
+}
+h2 {
+  margin: 32px 0 6px;
+  font-size: 20px;
+}
+a {
+  color: light-dark(#2f6b3a, #8cc97d);
+}
+.date {
+  margin: 0;
+  color: light-dark(#566253, #aab5a5);
+}
+li {
+  margin-bottom: 6px;
+}
