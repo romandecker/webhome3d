@@ -32,15 +32,16 @@ interface CachedToken {
   expiresAt: number;
 }
 
-/** The copy in memory keeps sign-in working when storage throws. */
-let cachedToken: CachedToken | null = null;
+/** The copies in memory keep sign-in and sign-out working when storage throws. */
+let cachedToken: CachedToken | null = readStoredToken();
 let signedOut = false;
 let gisLoadPromise: Promise<void> | null = null;
 
-// Another tab replaced or removed the token, so read storage again.
+// Another tab signed in or out, so the copies in memory are stale.
 globalThis.addEventListener?.("storage", (event) => {
-  const { key } = event as StorageEvent;
+  const { key, newValue } = event as StorageEvent;
   if (key === null || key === TOKEN_STORAGE_KEY) cachedToken = null;
+  if (key === SIGNED_OUT_STORAGE_KEY && newValue === null) signedOut = false;
 });
 
 function rememberAccessToken(accessToken: string, expiresInSeconds: number): void {
@@ -146,12 +147,14 @@ export async function driveFetch(
     ...init,
     headers: { ...init.headers, Authorization: `Bearer ${accessToken}` },
   });
-  // A late answer for an old token must not drop a newer one.
-  if (response.status === 401 && getCachedAccessToken() === accessToken) {
-    cachedToken = null;
-    writeStorage(TOKEN_STORAGE_KEY, null);
-  }
+  if (response.status === 401) dropToken(accessToken);
   return response;
+}
+
+/** Keeps a newer token, also one that another tab just stored. */
+function dropToken(accessToken: string): void {
+  if (cachedToken?.value === accessToken) cachedToken = null;
+  if (readStoredToken()?.value === accessToken) writeStorage(TOKEN_STORAGE_KEY, null);
 }
 
 /** Runs beside the user's action, so it must not fail or log anything. */
@@ -165,7 +168,9 @@ async function rememberAccountEmail(accessToken: string): Promise<void> {
     const body = (await response.json()) as { user?: { emailAddress?: unknown } };
     const email = body.user?.emailAddress;
     // Not after a sign-out or another sign-in in the meantime.
-    if (typeof email === "string" && getCachedAccessToken() === accessToken) {
+    const isCurrent =
+      readStorage(SIGNED_OUT_STORAGE_KEY) === null && getCachedAccessToken() === accessToken;
+    if (typeof email === "string" && isCurrent) {
       writeStorage(ACCOUNT_STORAGE_KEY, email);
     }
   } catch {

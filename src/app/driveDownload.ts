@@ -26,7 +26,7 @@ const LIMIT_REASONS = new Set([
   "userRateLimitExceeded",
 ]);
 
-export type DriveOperation = "download" | "metadata fetch" | "upload" | "create" | "search";
+export type DriveOperation = "download" | "metadata fetch" | "upload" | "create";
 
 /**
  * Shared status check for the Drive REST calls on one file (download,

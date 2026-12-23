@@ -45,7 +45,9 @@ debugging a third-party embed, the Picker was dropped entirely.
   user gesture, never silently in the background. Each recent-file list
   item's click *is* that gesture. `driveAuth.ts`'s `getAccessToken()` is the
   single token source for search, initial download, and recent-file reopens
-  alike, and must be called synchronously from a user gesture.
+  alike, and must be called synchronously from a user gesture. Typing in the search field is no
+  such gesture, so the search uses `getCachedAccessToken()`, which never starts
+  a sign-in.
 - **Access tokens are kept in `localStorage`** until they expire. See
   "Sign-in persistence" below.
 - **Recent-files list**: up to 10 entries (`id`, `name`, `lastOpened`),

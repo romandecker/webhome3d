@@ -1,5 +1,4 @@
 import { driveFetch } from "./driveAuth.ts";
-import { assertOkDriveResponse } from "./driveDownload.ts";
 
 export interface DriveSearchResult {
   id: string;
@@ -40,7 +39,9 @@ export async function searchDriveFiles(
     `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
     accessToken,
   );
-  await assertOkDriveResponse(response, null, "search");
+  if (!response.ok) {
+    throw new Error(`Drive search failed: ${response.status} ${response.statusText}`);
+  }
 
   const data = (await response.json()) as { files?: DriveSearchResult[] };
   return data.files ?? [];

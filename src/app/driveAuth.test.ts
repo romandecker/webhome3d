@@ -237,6 +237,18 @@ describe("driveFetch", () => {
     expect(auth.getCachedAccessToken()).toBe("old");
   });
 
+  it("keeps the token that another tab just stored", async () => {
+    storeToken("old");
+    fetchStub.mockResolvedValue(driveError(401));
+    const auth = await openTab();
+    storeToken("from-other-tab"); // The storage event did not arrive yet.
+
+    await auth.driveFetch("https://www.googleapis.com/x", "old");
+
+    expect(await auth.getAccessToken()).toBe("from-other-tab");
+    expect(signIns).toHaveLength(0);
+  });
+
   it("keeps a newer token on a late 401 for an old one", async () => {
     storeToken("new");
     fetchStub.mockResolvedValue(driveError(401));
