@@ -17,6 +17,7 @@ import {
 import { checkFreshness, type Freshness } from "./freshness.ts";
 import type { DriveProvenance, FileSelectedDetail } from "./driveProvenance.ts";
 import { getCachedFile } from "./fileCache.ts";
+import { REMOVE_ICON } from "./icons.ts";
 import { loadRecentFiles, type RecentFile } from "./recentFiles.ts";
 
 /** Debounces search-as-you-type so every keystroke doesn't hit the Drive API. */
@@ -142,6 +143,21 @@ export class FilePickerScreen extends HTMLElement {
           box-shadow: var(--shadow);
           text-align: left;
           overflow-wrap: anywhere;
+        }
+        .picker__row {
+          display: flex;
+          align-items: center;
+          gap: 0.25rem;
+        }
+        .picker__row .picker__item {
+          flex: 1;
+          min-width: 0;
+        }
+        .picker__remove {
+          flex: none;
+          width: 44px;
+          padding: 0;
+          color: var(--soft);
         }
         .picker__home {
           display: flex;
@@ -335,12 +351,16 @@ export class FilePickerScreen extends HTMLElement {
       <p class="picker__recent-label">Recent</p>
       <ul class="picker__item-list">
         ${this.#recentFiles
-          .map(
-            (file) =>
-              `<li><button type="button" class="picker__item ui-button" data-id="${escapeHtml(
-                file.id,
-              )}">${escapeHtml(file.name)}</button></li>`,
-          )
+          .map((file) => {
+            const name = escapeHtml(file.name);
+            const id = escapeHtml(file.id);
+            const label = `Remove &quot;${name}&quot; from Recent`;
+            return `<li class="picker__row">
+              <button type="button" class="picker__item ui-button" data-id="${id}">${name}</button>
+              <button type="button" class="picker__remove ui-button" data-id="${id}"
+                aria-label="${label}" title="${label}">${REMOVE_ICON}</button>
+            </li>`;
+          })
           .join("")}
       </ul>
     `;
@@ -353,6 +373,25 @@ export class FilePickerScreen extends HTMLElement {
           if (file) void this.#openDriveFile(file.id, file.name);
         });
       });
+    this.#recentListEl
+      .querySelectorAll<HTMLButtonElement>(".picker__remove")
+      .forEach((button, index) => {
+        button.addEventListener("click", () => {
+          this.#removeRecentFile(button.dataset["id"], index);
+        });
+      });
+  }
+
+  /** Only on this device: the file stays in Google Drive. */
+  #removeRecentFile(id: string | undefined, index: number): void {
+    const file = this.#recentFiles.find((entry) => entry.id === id);
+    if (!file) return;
+    this.#recentFiles = forgetRecentPlan(file.id);
+    this.#renderRecentFiles();
+    this.#setStatus(`"${file.name}" was removed from Recent. It is still in Google Drive.`);
+    const buttons = this.#recentListEl.querySelectorAll<HTMLButtonElement>(".picker__remove");
+    const next = buttons[Math.min(index, buttons.length - 1)];
+    (next ?? this.#require<HTMLInputElement>("input[type=file]")).focus();
   }
 
   /**

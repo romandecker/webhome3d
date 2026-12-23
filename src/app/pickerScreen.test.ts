@@ -35,7 +35,7 @@ import { getAccessToken, getCachedAccessToken } from "./driveAuth.ts";
 import { searchDriveFiles } from "./driveBrowser.ts";
 import { downloadDriveFile } from "./driveDownload.ts";
 import { getDriveFileMetadata } from "./driveMetadata.ts";
-import { cacheOpenedFile, getCachedFile } from "./fileCache.ts";
+import { cacheOpenedFile, getCachedFile, pruneFileCache } from "./fileCache.ts";
 import "./pickerScreen.ts";
 
 function mount(): HTMLElement {
@@ -317,5 +317,72 @@ describe("FilePickerScreen provenance", () => {
     expect(getAccessToken).toHaveBeenCalled();
 
     expect((await selected).file.name).toBe("Old.sh3d");
+  });
+});
+
+describe("FilePickerScreen remove from Recent", () => {
+  function storeRecent(...names: string[]): void {
+    localStorage.setItem(
+      "webhome3d.recentFiles.v1",
+      JSON.stringify(names.map((name, i) => ({ id: `id-${i}`, name, lastOpened: 1 }))),
+    );
+  }
+
+  const removeButtons = (el: HTMLElement) =>
+    el.querySelectorAll<HTMLButtonElement>(".picker__recent .picker__remove");
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+    vi.clearAllMocks();
+  });
+
+  it("removes the entry and its cached copy, without opening or signing in", () => {
+    storeRecent("A.sh3d", "B.sh3d", "C.sh3d");
+    const el = mount();
+    const opened = vi.fn();
+    el.addEventListener("file-selected", opened);
+
+    removeButtons(el)[1]!.click();
+
+    const names = [...el.querySelectorAll(".picker__recent .picker__item")].map(
+      (button) => button.textContent,
+    );
+    expect(names).toEqual(["A.sh3d", "C.sh3d"]);
+    expect(localStorage.getItem("webhome3d.recentFiles.v1")).not.toContain("B.sh3d");
+    expect(pruneFileCache).toHaveBeenCalledWith(["id-0", "id-2"]);
+    expect(el.querySelector(".picker__status")?.textContent).toBe(
+      '"B.sh3d" was removed from Recent. It is still in Google Drive.',
+    );
+    expect(document.activeElement).toBe(removeButtons(el)[1]);
+    expect(getAccessToken).not.toHaveBeenCalled();
+    expect(getCachedFile).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("removes the heading with the last entry and moves focus to the file input", () => {
+    storeRecent("A.sh3d");
+    const el = mount();
+
+    removeButtons(el)[0]!.click();
+
+    expect(el.querySelector(".picker__recent")?.textContent).toBe("");
+    expect(document.activeElement).toBe(el.querySelector("input[type=file]"));
+  });
+
+  it("treats HTML characters in a name as text", () => {
+    const name = `<img src=x> "a" & 'b'.sh3d`;
+    storeRecent(name);
+    const el = mount();
+
+    expect(el.querySelector(".picker__recent img")).toBeNull();
+    expect(removeButtons(el)[0]!.getAttribute("aria-label")).toBe(`Remove "${name}" from Recent`);
+    expect(removeButtons(el)[0]!.title).toBe(`Remove "${name}" from Recent`);
+    removeButtons(el)[0]!.click();
+    expect(el.querySelector(".picker__status")?.textContent).toContain(name);
+    expect(el.querySelector(".picker__status img")).toBeNull();
   });
 });

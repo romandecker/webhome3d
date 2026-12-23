@@ -50,10 +50,11 @@ export function rememberPlan(provenance: DriveProvenance, blob: Blob): void {
   void cacheOpenedFile(id, { blob, name, modifiedTime });
 }
 
-/** Removes a plan from Recent and returns the new list. */
+/** Removes a plan from Recent and its cached copy. Returns the new list. */
 export function forgetRecentPlan(id: string): RecentFile[] {
   const files = withoutRecentFile(loadRecentFiles(), id);
   saveRecentFiles(files);
+  void pruneFileCache(files.map((file) => file.id));
   return files;
 }
 

@@ -56,7 +56,8 @@ debugging a third-party embed, the Picker was dropped entirely.
   entry also holds the last view
   ([ADR-0015](./0015-recent-plans-open-from-the-cached-copy-first.md)). No
   thumbnails/`iconUrl` — not worth the complexity for a handful of files.
-  Local-file opens are never added to this list.
+  Local-file opens are never added to this list. Each entry has a button that
+  removes it and its cached copy from the device. It never changes Drive.
 - **A dead recent-file entry is silently removed**
   from the list, not shown with a persistent error state — a stale entry with
   no way to clean it up is worse than it quietly disappearing; the user can
