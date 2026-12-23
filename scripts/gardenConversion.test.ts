@@ -217,7 +217,8 @@ describe("the report", () => {
 describe("the script", () => {
   const script = fileURLToPath(new URL("./convertGarden.ts", import.meta.url));
 
-  it("writes a new file and never overwrites one", () => {
+  // Each run starts a Node process, which is slow on the deploy machine.
+  it("writes a new file and never overwrites one", { timeout: 30_000 }, () => {
     const folder = mkdtempSync(join(tmpdir(), "garden-"));
     const plan = join(folder, "plan.sh3d");
     const garden = join(folder, "garten.json");
